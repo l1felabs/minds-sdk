@@ -1,0 +1,12 @@
+{
+  "name": "minds-sdk",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "gen": "node scripts/gen-ops.mjs scripts/genesis.openapi.json packages/minds/src/operations.ts",
+    "build": "npm run build --workspaces",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": { "typescript": "5.9.3", "@types/node": "22.10.0" }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@onesi/minds-mcp",
+  "version": "0.1.0",
+  "description": "Minds MCP servers: an account server (memory, Mind lifecycle, every Minds operation) and an end-user server scoped to one Mind, or to a local Mind with no account.",
+  "license": "Apache-2.0",
+  "author": "L1fe AI, Inc.",
+  "homepage": "https://one.ml/oneos/minds",
+  "repository": { "type": "git", "url": "git+https://github.com/l1felabs/minds-sdk.git", "directory": "packages/minds-mcp" },
+  "keywords": ["minds", "oneos", "memory", "agent-memory", "mcp", "ai-agents"],
+  "type": "module",
+  "bin": { "minds-mcp": "dist/server.js" }, "main": "dist/server.js",
+  "files": ["dist", "README.md"],
+  "engines": { "node": ">=18" },
+  "dependencies": { "@onesi/minds": "^0.1.0" },
+  "scripts": { "build": "rm -rf dist && tsc -p tsconfig.json" }
+}

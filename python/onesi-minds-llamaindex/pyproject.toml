@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "onesi-minds-llamaindex"
+version = "0.1.0"
+description = "Minds memory for LlamaIndex: a memory block for agents' Memory, a retriever, and remember/recall tools."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [{ name = "L1fe AI, Inc." }]
+keywords = ["minds", "oneos", "memory", "agent-memory", "llamaindex"]
+dependencies = ["onesi-minds>=0.1.0,<1", "llama-index-core>=0.12.40"]
+
+[project.urls]
+Homepage = "https://one.ml/oneos/minds"
+Source = "https://github.com/l1felabs/minds-sdk"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/onesi_minds_llamaindex"]

@@ -1,0 +1,11 @@
+# Add to ~/.codex/config.toml (or run: npx -y @onesi/minds-cli setup codex [--hosted])
+
+# Hosted Minds, sign in with your One account (OAuth):
+[mcp_servers.minds]
+url = "https://mcp.minds.sh/mcp"
+
+# Or an organization API key (account server, every Minds operation):
+# [mcp_servers.minds]
+# command = "npx"
+# args = ["-y", "@onesi/minds-mcp"]
+# env_vars = ["MINDS_API_KEY", "MINDS_MIND_ID"]

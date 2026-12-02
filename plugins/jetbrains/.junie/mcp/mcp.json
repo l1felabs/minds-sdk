@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "minds": { "command": "npx", "args": ["-y", "@onesi/minds-mcp", "--user"], "env": { "MINDS_API_KEY": "<org API key>", "MINDS_MIND_ID": "<mind id>" } }
+  }
+}
