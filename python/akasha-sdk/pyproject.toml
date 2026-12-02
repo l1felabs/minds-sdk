@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "akasha-sdk"
+version = "0.1.0"
+description = "The Minds Python SDK under the name on the Minds site (import akasha). Same client as onesi-minds: sync and async, typed, httpx, plus a local Mind with no account."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [{ name = "L1fe AI, Inc." }]
+keywords = ["akasha", "minds", "oneos", "memory", "agent-memory"]
+dependencies = ["onesi-minds==0.1.0"]
+
+[project.urls]
+Homepage = "https://one.ml/oneos/minds"
+Source = "https://github.com/l1felabs/minds-sdk"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/akasha"]
