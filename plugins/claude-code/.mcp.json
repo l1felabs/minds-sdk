@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "minds": { "type": "http", "url": "https://mcp.minds.sh/mcp" }
+  }
+}

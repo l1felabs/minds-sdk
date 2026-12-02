@@ -1,0 +1,10 @@
+{
+  "name": "minds",
+  "version": "0.1.0",
+  "description": "Long-term memory for Claude Code with Minds (OneOS): recall project context and decisions across sessions, remember what matters.",
+  "author": { "name": "L1fe AI, Inc.", "url": "https://one.ml/oneos/minds" },
+  "homepage": "https://one.ml/oneos/minds",
+  "repository": "https://github.com/l1felabs/minds-sdk",
+  "license": "Apache-2.0",
+  "keywords": ["memory", "minds", "oneos", "mcp"]
+}

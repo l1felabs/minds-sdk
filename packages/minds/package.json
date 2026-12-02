@@ -1,0 +1,24 @@
+{
+  "name": "@onesi/minds",
+  "version": "0.1.0",
+  "description": "TypeScript SDK for Minds, the OneOS memory service: remember, recall and every Minds operation, plus a local Mind that needs no account.",
+  "license": "Apache-2.0",
+  "author": "L1fe AI, Inc.",
+  "homepage": "https://one.ml/oneos/minds",
+  "repository": { "type": "git", "url": "git+https://github.com/l1felabs/minds-sdk.git", "directory": "packages/minds" },
+  "keywords": ["minds", "oneos", "memory", "agent-memory", "ai-agents", "llm", "rag", "long-term-memory"],
+  "type": "module",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": { "import": { "types": "./dist/esm/index.d.ts", "default": "./dist/esm/index.js" }, "require": { "types": "./dist/cjs/index.d.ts", "default": "./dist/cjs/index.js" } },
+    "./local": { "import": { "types": "./dist/esm/local.d.ts", "default": "./dist/esm/local.js" }, "require": { "types": "./dist/cjs/local.d.ts", "default": "./dist/cjs/local.js" } }
+  },
+  "files": ["dist", "README.md"],
+  "engines": { "node": ">=18" },
+  "sideEffects": false,
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.esm.json && tsc -p tsconfig.cjs.json && echo '{\"type\":\"commonjs\"}' > dist/cjs/package.json"
+  }
+}

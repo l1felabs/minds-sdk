@@ -1,0 +1,16 @@
+{
+  "name": "@onesi/minds-ai",
+  "version": "0.1.0",
+  "description": "Minds memory for the Vercel AI SDK: remember/recall tools and a middleware that adds relevant memories to every model call.",
+  "license": "Apache-2.0",
+  "author": "L1fe AI, Inc.",
+  "homepage": "https://one.ml/oneos/minds",
+  "repository": { "type": "git", "url": "git+https://github.com/l1felabs/minds-sdk.git", "directory": "packages/minds-ai" },
+  "keywords": ["minds", "oneos", "memory", "agent-memory", "mcp", "ai-agents"],
+  "type": "module",
+  "main": "dist/index.js", "types": "dist/index.d.ts", "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } }, "peerDependencies": { "ai": ">=5 <7" }, "devDependencies": { "ai": "5.0.108" },
+  "files": ["dist", "README.md"],
+  "engines": { "node": ">=18" },
+  "dependencies": { "@onesi/minds": "^0.1.0" },
+  "scripts": { "build": "rm -rf dist && tsc -p tsconfig.json" }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "minds",
+  "owner": { "name": "L1fe AI, Inc.", "url": "https://one.ml/oneos/minds" },
+  "metadata": { "description": "Minds: long-term memory for Claude Code and your agents (OneOS).", "version": "0.1.0" },
+  "plugins": [
+    { "name": "minds", "source": "./plugins/claude-code", "description": "Recall project context and decisions across sessions; remember what matters. Hosted Minds over OAuth, or a local Mind with no account.", "version": "0.1.0", "category": "memory", "keywords": ["memory", "minds", "oneos", "mcp"] }
+  ]
+}

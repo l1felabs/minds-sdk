@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "onesi-minds-crewai"
+version = "0.1.0"
+description = "Minds memory for CrewAI: remember/recall tools for agents and a Storage for CrewAI ExternalMemory."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [{ name = "L1fe AI, Inc." }]
+keywords = ["minds", "oneos", "memory", "agent-memory", "crewai"]
+dependencies = ["onesi-minds>=0.1.0,<1", "crewai>=0.150"]
+
+[project.urls]
+Homepage = "https://one.ml/oneos/minds"
+Source = "https://github.com/l1felabs/minds-sdk"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/onesi_minds_crewai"]
