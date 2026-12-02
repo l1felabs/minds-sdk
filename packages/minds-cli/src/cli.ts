@@ -159,7 +159,7 @@ export function cogsToMinds(argv: string[]): string[] | { unavailable: string } 
     case 'memory get': return ['get', ...rest];
     case 'memory update': return ['update', ...rest];
     case 'instances use': return ['use', ...rest];
-    case 'instances add': return rest.length >= 2 ? ['use', rest[1]] : ['use', ...rest];
+    case 'instances add': return rest.length >= 2 ? ['use', ...rest.slice(1)] : ['use', ...rest];
     case 'instances list': case 'instances ls': return ['list', ...rest];
     case 'instances create': return ['create', ...rest];
     case 'mcp setup-claude': return ['setup', 'claude-desktop', ...rest];
@@ -173,15 +173,18 @@ export function cogsToMinds(argv: string[]): string[] | { unavailable: string } 
   return argv;
 }
 
-async function main() {
-  let argv = process.argv.slice(2);
-  if (/(^|[\\/])cogs(\.js)?$/.test(process.argv[1] ?? '')) {
-    const mapped = cogsToMinds(argv);
-    if (!Array.isArray(mapped)) fail(`${mapped.unavailable} is not available yet: Minds backups, volumes and the control room are not in the public API. Run \`minds ops\` for what is.`, 'NOT_AVAILABLE');
-    argv = mapped;
-  }
-  const { pos, flags } = parse(argv);
+export async function main(argv: string[] = process.argv.slice(2), mode: 'minds' | 'cogs' = 'minds') {
+  const parsed = parse(argv);
+  const flags = parsed.flags;
+  let pos = parsed.pos;
   JSON_OUT = flags.json === true;
+  if (mode === 'cogs') {
+    const mapped = cogsToMinds(pos);
+    if (!Array.isArray(mapped)) fail(`${mapped.unavailable} is not available yet: Minds backups, volumes and the control room are not in the public API. Run \`minds ops\` for what is.`, 'NOT_AVAILABLE');
+    pos = mapped;
+  }
+  // `minds mcp info` is the same as `minds mcp-info`, whatever flags surround it.
+  if (pos[0] === 'mcp' && pos[1] === 'info') pos = ['mcp-info', ...pos.slice(2)];
   const [cmd, ...args] = pos;
   if (flags.version || cmd === 'version') return out({ version: VERSION }, VERSION);
   if (!cmd || flags.help || cmd === 'help') return void process.stdout.write(HELP);
@@ -284,7 +287,6 @@ async function main() {
       return out(await c.call(args[0], { path: { ...(context(flags).mind ? { mind_id: context(flags).mind! } : {}), ...kv(flags.path) }, query: kv(flags.query), body, ...(flags['idempotency-key'] ? { headers: { 'idempotency-key': String(flags['idempotency-key']) } } : {}) }));
     }
     case 'mcp': {
-      if (args[0] === 'info') { process.argv.splice(2, 2, 'mcp-info'); return main(); }
       const require = createRequire(import.meta.url);
       const bin = join(dirname(require.resolve('@onesi/minds-mcp/package.json')), 'dist', 'server.js');
       const c = context(flags);
@@ -300,8 +302,21 @@ async function main() {
       const child = spawn(process.execPath, [bin, ...extra], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, MINDS_API_KEY: c.apiKey ?? 'not-needed-for-listing' } });
       let buf = '';
       const tools = await new Promise<{ name: string; description: string }[]>((resolveTools, reject) => {
-        child.stdout.on('data', d => { buf += d; const line = buf.split('\n').find(l => l.includes('"tools"')); if (line) { child.kill(); resolveTools(JSON.parse(line).result.tools); } });
-        child.on('error', reject);
+        const timer = setTimeout(() => { child.kill(); reject(new Error('The MCP server did not list its tools within 20 s.')); }, 20_000);
+        const done = (fn: () => void) => { clearTimeout(timer); fn(); };
+        child.stdout.on('data', d => {
+          buf += d;
+          let i: number;
+          while ((i = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, i); buf = buf.slice(i + 1);
+            if (!line.trim()) continue;
+            try { const msg = JSON.parse(line); if (msg.id === 1) { child.kill(); done(() => msg.result?.tools ? resolveTools(msg.result.tools) : reject(new Error(`MCP server answered: ${JSON.stringify(msg.error ?? msg)}`))); } }
+            catch (e) { child.kill(); done(() => reject(e)); }
+          }
+        });
+        child.on('error', e => done(() => reject(e)));
+        child.on('exit', code => done(() => reject(new Error(`The MCP server exited (code ${code}) before listing its tools.`))));
+        child.stdin.on('error', () => { /* the exit handler reports a server that died */ });
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n');
       });
       return out({ server: flags.user ? 'minds-user' : 'minds', hosted: MCP_URL, tools: tools.map(t => t.name) },
@@ -344,7 +359,12 @@ async function main() {
   }
 }
 
-main().catch(e => {
-  if (e instanceof MindsError) fail(e.message, e.code, e.status);
-  fail((e as Error)?.message ?? String(e));
-});
+export function runCli(mode: 'minds' | 'cogs') {
+  main(process.argv.slice(2), mode).catch(e => {
+    if (e instanceof MindsError) fail(e.message, e.code, e.status);
+    fail((e as Error)?.message ?? String(e));
+  });
+}
+
+// Run when executed as the minds bin (not when imported by the cogs entry point).
+if (!(globalThis as { __MINDS_COGS__?: boolean }).__MINDS_COGS__) runCli('minds');

@@ -15,5 +15,5 @@ if (mind && !env.MINDS_MIND_ID) env.MINDS_MIND_ID = mind;
 const require = createRequire(import.meta.url);
 const server = join(dirname(require.resolve('@onesi/minds-mcp/package.json')), 'dist', 'server.js');
 const child = spawn(process.execPath, [server, ...process.argv.slice(2)], { stdio: 'inherit', env });
-child.on('exit', code => process.exit(code ?? 0));
+child.on('exit', (code, signal) => process.exit(code ?? (signal ? 128 + ({ SIGINT: 2, SIGTERM: 15, SIGKILL: 9 }[signal] ?? 1) : 0)));
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => child.kill(s));

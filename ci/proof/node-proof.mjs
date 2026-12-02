@@ -62,9 +62,9 @@ await check('cli.no_account_init', async () => { const dir = mkdtempSync(join(tm
   run('init', '--json'); run('remember', 'No-account note: we deploy with Cloud Build.'); const rows = JSON.parse(run('recall', 'how do we deploy', '--json')); if (!rows[0]?.content.includes('Cloud Build')) throw new Error('local recall failed'); return { local_rows: rows.length }; });
 await check('local.sdk', async () => { const l = new LocalMind(mkdtempSync(join(tmpdir(), 'lm-'))); await l.remember('Billing moved to Postgres in March', { tags: ['decision'] }); await l.remember('Lunch was pizza'); const r = await l.recall('billing database'); if (r.length !== 1) throw new Error(JSON.stringify(r)); return { ok: 1 }; });
 
-await check('site_names.minds_sdk_typescript', async () => { const { Minds: M2 } = await import('@minds-sdk/typescript'); const cjs = createRequire(import.meta.url)('@minds-sdk/typescript');
+if (!process.env.PROOF_SKIP_MINDS_SDK_TS) await check('site_names.minds_sdk_typescript', async () => { const { Minds: M2 } = await import('@minds-sdk/typescript'); const cjs = createRequire(import.meta.url)('@minds-sdk/typescript');
   const rows = await new M2().recall(`${tag} release train`, { limit: 20 }); if (!rows.some(r => r.content.includes(tag))) throw new Error('recall via @minds-sdk/typescript found nothing'); return { rows: rows.length, cjs: typeof cjs.Minds }; });
-await check('site_names.akasha_mcp', async () => {
+if (!process.env.PROOF_SKIP_AKASHA_MCP) await check('site_names.akasha_mcp', async () => {
   const env = { ...process.env, AKASHA_TOKEN: process.env.MINDS_API_KEY, AKASHA_MIND: mind, MINDS_API_KEY: '', MINDS_MIND_ID: '' };
   const r = await new Promise((resolve, reject) => { const child = spawn('npx', ['--no-install', 'akasha-mcp', '--user'], { env }); let buf = '';
     child.stdout.on('data', d => { buf += d; const line = buf.split('\n').find(l => l.includes('"id":2')); if (line) { child.kill(); resolve(JSON.parse(line)); } });

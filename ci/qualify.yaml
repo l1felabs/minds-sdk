@@ -10,6 +10,8 @@ substitutions:
   _SOURCE: local
   _VERSION: 0.1.0
   _AI_VERSION: '5'
+  # same meaning as in publish.yaml: package dirs / PyPI projects not published this round
+  _SKIP: ''
 options:
   machineType: E2_HIGHCPU_8
   logging: CLOUD_LOGGING_ONLY
@@ -67,7 +69,10 @@ steps:
         export MINDS_MIND_ID=${_MIND_ID} PROOF_TAG=proof-npm-$BUILD_ID
         mkdir -p /tmp/clean && cd /tmp/clean && npm init -y >/dev/null
         if [ "${_SOURCE}" = registry ]; then
-          npm i --no-audit --no-fund @onesi/minds@${_VERSION} @onesi/minds-ai@${_VERSION} @onesi/minds-mcp@${_VERSION} @onesi/minds-cli@${_VERSION} akasha-mcp@${_VERSION} @minds-sdk/typescript@${_VERSION} ai@${_AI_VERSION}
+          pk="@onesi/minds@${_VERSION} @onesi/minds-ai@${_VERSION} @onesi/minds-mcp@${_VERSION} @onesi/minds-cli@${_VERSION}"
+          case " ${_SKIP} " in *" akasha-mcp "*) export PROOF_SKIP_AKASHA_MCP=1;; *) pk="$$pk akasha-mcp@${_VERSION}";; esac
+          case " ${_SKIP} " in *" minds-sdk-typescript "*) export PROOF_SKIP_MINDS_SDK_TS=1;; *) pk="$$pk @minds-sdk/typescript@${_VERSION}";; esac
+          npm i --no-audit --no-fund $$pk ai@${_AI_VERSION}
         else
           npm i --no-audit --no-fund /workspace/out/npm/*.tgz ai@${_AI_VERSION}
         fi
@@ -84,7 +89,9 @@ steps:
         export MINDS_MIND_ID=${_MIND_ID} PROOF_TAG=proof-py-$BUILD_ID
         python -m venv /tmp/v && . /tmp/v/bin/activate && pip install -q -U pip
         if [ "${_SOURCE}" = registry ]; then
-          pip install -q "onesi-minds==${_VERSION}" "onesi-minds-crewai==${_VERSION}" "onesi-minds-llamaindex==${_VERSION}" "akasha-sdk==${_VERSION}"
+          pk="onesi-minds==${_VERSION} onesi-minds-crewai==${_VERSION} onesi-minds-llamaindex==${_VERSION}"
+          case " ${_SKIP} " in *" akasha-sdk "*) export PROOF_SKIP_AKASHA_SDK=1;; *) pk="$$pk akasha-sdk==${_VERSION}";; esac
+          pip install -q $$pk
         else
           pip install -q --find-links /workspace/out/py onesi-minds onesi-minds-crewai onesi-minds-llamaindex akasha-sdk
         fi

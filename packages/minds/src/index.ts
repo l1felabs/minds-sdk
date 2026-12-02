@@ -306,7 +306,8 @@ export class Minds {
     const hasBody = input.body !== undefined;
     if (hasBody) headers['content-type'] = 'application/json';
     const write = op.method !== 'GET';
-    const idempotent = !write || !!headers['idempotency-key'];
+    // Reads retry; of the keyed writes only create may repeat with its key. Resume/stop/delete/resize/scaling never auto-retry (API rule).
+    const idempotent = !write || (!!headers['idempotency-key'] && !NO_RETRY.has(op.id));
     for (let attempt = 0; ; attempt++) {
       const ctrl = new AbortController();
       const onAbort = () => ctrl.abort(input.signal?.reason);
@@ -362,6 +363,7 @@ export interface MindInfo {
   [extra: string]: unknown;
 }
 
+const NO_RETRY = new Set(['minds_deleteMind', 'minds_resumeMind', 'minds_stopMind', 'minds_resizeMind', 'minds_setScaling']);
 const LIFECYCLE = new Set(['minds_createMind', 'minds_deleteMind', 'minds_resumeMind', 'minds_stopMind', 'minds_resizeMind', 'minds_setScaling']);
 
 function neverSent(e: unknown): boolean {

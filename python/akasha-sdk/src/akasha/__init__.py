@@ -9,7 +9,7 @@ import os as _os
 
 from onesi_minds import (AsyncMinds, LocalMind, Minds, MindsError, OPERATIONS, VERSION, format_context)
 
-for _src, _dst in (("AKASHA_TOKEN", "MINDS_API_KEY"), ("AKASHA_MIND", "MINDS_MIND_ID"), ("AKASHA_URL", "MINDS_BASE_URL")):
+for _src, _dst in (("AKASHA_TOKEN", "MINDS_API_KEY"), ("AKASHA_MIND", "MINDS_MIND_ID"), ("AKASHA_MIND_ID", "MINDS_MIND_ID"), ("AKASHA_URL", "MINDS_BASE_URL")):
     if _os.environ.get(_src) and not _os.environ.get(_dst):
         _os.environ[_dst] = _os.environ[_src]
 

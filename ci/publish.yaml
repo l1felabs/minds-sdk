@@ -3,7 +3,8 @@
 #   gcloud builds submit --no-source --project l1fe-minds-fc --region us-central1 --config ci/publish.yaml \
 #     --service-account projects/l1fe-minds-fc/serviceAccounts/minds-publisher@l1fe-minds-fc.iam.gserviceaccount.com \
 #     --substitutions _REF=<commit on main>,_VERSION=0.1.0
-# npm: GSM minds-npm-publish-token (npm granular token, read+write on the @onesi scope; only minds-publisher@ can read it).
+# npm: GSM minds-npm-publish-token (npm granular token, read+write on all packages, so the unscoped akasha-mcp and the
+#      @minds-sdk org are covered too; only minds-publisher@ can read it). Until a name is ready, list its dir in _SKIP.
 # PyPI: trusted publishing. Each project lists minds-publisher@l1fe-minds-fc.iam.gserviceaccount.com as its Google publisher;
 #       the build mints a short-lived upload token from the SA's own OIDC identity (audience "pypi"). No PyPI token is stored.
 substitutions:
