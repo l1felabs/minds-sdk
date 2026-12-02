@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, ren
 import { join } from 'node:path';
 import { formatContext, uuid4, type Memory, type RecallOptions, type RememberOptions, type Remembered, Minds } from './index.js';
 
-interface Row extends Memory { storage_id: string; deleted?: boolean }
+interface Row extends Memory { storage_id: string; deleted?: boolean; pushed?: Record<string, string> }
 
 const STOP = new Set('a an and are as at be but by for from has have i in is it its of on or that the this to was were will with you your we our'.split(' '));
 const tokens = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(t => t.length > 1 && !STOP.has(t));
@@ -82,10 +82,11 @@ export class LocalMind {
       if (!r) throw Object.assign(new Error(`No memory ${storageId}`), { status: 404, code: 'NOT_FOUND' });
       return publicRow(r);
     },
-    update: async (storageId: string, input: { eventId?: string; content: string }) => {
+    update: async (storageId: string, input: { content: string } | string) => {
+      const content = typeof input === 'string' ? input : input.content;
       const r = this.rows().find(x => x.storage_id === storageId);
       if (!r) throw Object.assign(new Error(`No memory ${storageId}`), { status: 404, code: 'NOT_FOUND' });
-      appendFileSync(this.file, JSON.stringify({ ...r, content: input.content, updated_at: new Date().toISOString() }) + '\n');
+      appendFileSync(this.file, JSON.stringify({ ...r, content, updated_at: new Date().toISOString() }) + '\n');
       return { id: storageId };
     },
     /** Deletes a memory for good (the file is compacted). */
@@ -99,12 +100,19 @@ export class LocalMind {
     list: async () => this.rows().map(publicRow),
   };
 
-  /** Copies every local memory into a hosted Mind, oldest first, keeping event ids and timestamps. */
+  /**
+   * Copies local memories into a hosted Mind, oldest first, keeping event ids and timestamps.
+   * Each pushed row records the hosted storage id, so running it again (or after a failure) skips what is already there.
+   */
   async pushToHosted(client: Minds, options: { mind?: string; onProgress?: (done: number, total: number) => void } = {}): Promise<Remembered[]> {
-    const rows = this.rows().sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    const target = options.mind ?? client.mind;
+    if (!target) throw new Error('pushToHosted needs a target Mind (options.mind or the client\'s mind).');
+    const rows = this.rows().filter(r => !r.pushed?.[target]).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
     const out: Remembered[] = [];
     for (const r of rows) {
-      out.push(await client.remember(r.content, { mind: options.mind, id: r.id, timestamp: r.timestamp, type: r.event_type, summary: r.summary ?? undefined, tags: r.tags.length ? r.tags : undefined }));
+      const done = await client.remember(r.content, { mind: target, id: r.id, timestamp: r.timestamp, type: r.event_type, summary: r.summary ?? undefined, tags: r.tags.length ? r.tags : undefined });
+      appendFileSync(this.file, JSON.stringify({ ...r, pushed: { ...(r.pushed ?? {}), [target]: done.id } }) + '\n');
+      out.push(done);
       options.onProgress?.(out.length, rows.length);
     }
     return out;
@@ -112,6 +120,6 @@ export class LocalMind {
 }
 
 function publicRow(r: Row): Memory & { storage_id: string } {
-  const { deleted: _d, ...rest } = r;
+  const { deleted: _d, pushed: _p, ...rest } = r;
   return rest;
 }

@@ -215,12 +215,19 @@ export class Minds {
   readonly memories = {
     get: (storageId: string, options: { mind?: string } & RequestOptions = {}) =>
       this.call<Memory>('minds_getEpisodicMemory', { path: { storage_id: storageId }, query: { mind: this.mindId(options.mind) }, signal: options.signal }),
-    /** Replaces a memory's content in place (same storage id). `eventId` is the id you sent to remember. */
-    update: (storageId: string, input: { eventId: string; content: string }, options: { mind?: string } & RequestOptions = {}) =>
-      this.call<unknown>('minds_updateEpisodicMemory', { path: { storage_id: storageId }, query: { mind: this.mindId(options.mind) }, body: { event_id: input.eventId, content: input.content }, signal: options.signal }),
+    /** Replaces a memory's content in place (same storage id, other metadata kept). */
+    update: (storageId: string, input: { content: string } | string, options: { mind?: string } & RequestOptions = {}) =>
+      this.call<unknown>('minds_updateEpisodicMemory', { path: { storage_id: storageId }, query: { mind: this.mindId(options.mind) },
+        // The API wants event_id equal to the storage id (409 EVENT_ID_MISMATCH otherwise).
+        body: { event_id: storageId, content: typeof input === 'string' ? input : input.content }, signal: options.signal }),
   };
 
   // ---------------------------------------------------------------- Minds (instances)
+
+  private need(mindId: string | undefined, what: string): string {
+    if (!mindId) throw new MindsError({ status: 0, code: 'MIND_REQUIRED', message: `${what} needs an explicit Mind id.` });
+    return mindId;
+  }
 
   readonly minds = {
     list: async (options: { limit?: number; after?: string } & RequestOptions = {}) =>
@@ -249,17 +256,17 @@ export class Minds {
       }
     },
     resume: async (mindId: string, options: { expectedGeneration?: number; wakeReason?: string; idempotencyKey?: string } & RequestOptions = {}) =>
-      this.call<MindInfo>('minds_resumeMind', { path: { mind_id: mindId }, body: { expected_generation: options.expectedGeneration ?? (await this.minds.get(mindId)).desired_generation, ...(options.wakeReason ? { wake_reason: options.wakeReason } : {}) },
+      this.call<MindInfo>('minds_resumeMind', { path: { mind_id: this.need(mindId, 'This call') }, body: { expected_generation: options.expectedGeneration ?? (await this.minds.get(this.need(mindId, 'This call'))).desired_generation, ...(options.wakeReason ? { wake_reason: options.wakeReason } : {}) },
         headers: { 'idempotency-key': options.idempotencyKey ?? uuid4() }, signal: options.signal }),
     stop: async (mindId: string, options: { expectedGeneration?: number; idempotencyKey?: string } & RequestOptions = {}) =>
-      this.call<MindInfo>('minds_stopMind', { path: { mind_id: mindId }, body: { expected_generation: options.expectedGeneration ?? (await this.minds.get(mindId)).desired_generation },
+      this.call<MindInfo>('minds_stopMind', { path: { mind_id: this.need(mindId, 'This call') }, body: { expected_generation: options.expectedGeneration ?? (await this.minds.get(this.need(mindId, 'This call'))).desired_generation },
         headers: { 'idempotency-key': options.idempotencyKey ?? uuid4() }, signal: options.signal }),
     /** Deletes a Mind. Only the key that created it or an org owner may (otherwise 403 MIND_DELETE_NOT_OWNER). */
     delete: async (mindId: string, options: { expectedGeneration?: number; idempotencyKey?: string } & RequestOptions = {}) =>
-      this.call<MindInfo>('minds_deleteMind', { path: { mind_id: mindId }, query: { expected_generation: options.expectedGeneration ?? (await this.minds.get(mindId)).desired_generation },
+      this.call<MindInfo>('minds_deleteMind', { path: { mind_id: this.need(mindId, 'Deleting a Mind') }, query: { expected_generation: options.expectedGeneration ?? (await this.minds.get(this.need(mindId, 'This call'))).desired_generation },
         headers: { 'idempotency-key': options.idempotencyKey ?? uuid4() }, signal: options.signal }),
     resize: async (mindId: string, profileId: 'F1' | 'D1' | 'D2', options: { expectedGeneration?: number; idempotencyKey?: string } & RequestOptions = {}) =>
-      this.call<MindInfo>('minds_resizeMind', { path: { mind_id: mindId }, body: { expected_generation: options.expectedGeneration ?? (await this.minds.get(mindId)).desired_generation, profile_id: profileId },
+      this.call<MindInfo>('minds_resizeMind', { path: { mind_id: this.need(mindId, 'This call') }, body: { expected_generation: options.expectedGeneration ?? (await this.minds.get(this.need(mindId, 'This call'))).desired_generation, profile_id: profileId },
         headers: { 'idempotency-key': options.idempotencyKey ?? uuid4() }, signal: options.signal }),
     usage: (options: { from?: string | Date; to?: string | Date } & RequestOptions = {}) =>
       this.call<unknown>('minds_getUsage', { query: { from: iso(options.from), to: iso(options.to) }, signal: options.signal }),
@@ -282,13 +289,15 @@ export class Minds {
     const pathValues = { ...(input.path ?? {}) } as Record<string, string | number>;
     let path = op.path.replace(/\{(\w+)\}/g, (_, name: string) => {
       let v = pathValues[name];
-      if (v === undefined && (name === 'mind_id') && this.mind) v = this.mind;
+      // The default Mind fills {mind_id} only for reads and engine calls, never for lifecycle writes or deletes.
+      if (v === undefined && name === 'mind_id' && this.mind && op.method !== 'DELETE' && !LIFECYCLE.has(op.id)) v = this.mind;
       if (v === undefined) throw new MindsError({ status: 0, code: 'INVALID_REQUEST', operationId, message: `${operationId} needs path parameter "${name}".` });
       return encodeURIComponent(String(v));
     });
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(input.query ?? {})) if (v !== undefined && v !== null) qs.set(k, String(v));
-    if (qs.size) path += `?${qs}`;
+    const q = qs.toString();
+    if (q) path += `?${q}`;
     if (!this.apiKey) throw new MindsError({ status: 401, code: 'API_KEY_REQUIRED', operationId, message: 'No API key: pass { apiKey } or set MINDS_API_KEY (create one at https://os.one.ml under API keys).' });
     const headers: Record<string, string> = {
       authorization: `Bearer ${this.apiKey}`, accept: 'application/json', 'user-agent': `onesi-minds-ts/${VERSION}`,
@@ -303,10 +312,10 @@ export class Minds {
       const onAbort = () => ctrl.abort(input.signal?.reason);
       input.signal?.addEventListener('abort', onAbort, { once: true });
       const timer = setTimeout(() => ctrl.abort(new Error('timeout')), this.timeoutMs);
-      let sent = false;
       try {
-        sent = true;
-        const res = await this.fetchImpl(`${this.baseUrl}${path}`, { method: op.method, headers, body: hasBody ? JSON.stringify(input.body) : undefined, signal: ctrl.signal, redirect: 'error' });
+        // 'manual' (not 'error') so Cloudflare Workers accept the request; any redirect is refused below.
+        const res = await this.fetchImpl(`${this.baseUrl}${path}`, { method: op.method, headers, body: hasBody ? JSON.stringify(input.body) : undefined, signal: ctrl.signal, redirect: 'manual' });
+        if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) throw new MindsError({ status: res.status, code: 'UNEXPECTED_REDIRECT', operationId, message: `${operationId} was redirected; the SDK never follows redirects with your key.` });
         const text = await res.text();
         let value: unknown = undefined;
         if (text) { try { value = JSON.parse(text); } catch { value = text; } }
@@ -326,7 +335,8 @@ export class Minds {
         if (e instanceof MindsError) throw e;
         if (input.signal?.aborted) throw new MindsError({ status: 0, code: 'ABORTED', type: 'transport_error', operationId, message: `${operationId} was cancelled.` });
         // A write that may have reached the server is not retried blindly.
-        if (attempt < this.maxRetries && (idempotent || !sent)) { await sleep(400 * 2 ** attempt); continue; }
+        // A write is retried only when it provably never reached the server (DNS / connection refused).
+        if (attempt < this.maxRetries && (idempotent || neverSent(e))) { await sleep(400 * 2 ** attempt); continue; }
         throw new MindsError({ status: 0, code: 'TRANSPORT_ERROR', type: 'transport_error', operationId, outcome: write ? 'unknown' : undefined,
           message: `${operationId} did not get an answer (${(e as Error)?.message ?? 'network error'})${write ? '; the write may or may not have happened.' : '.'}` });
       } finally { clearTimeout(timer); input.signal?.removeEventListener('abort', onAbort); }
@@ -350,6 +360,13 @@ export interface MindInfo {
   created_at: string;
   updated_at: string;
   [extra: string]: unknown;
+}
+
+const LIFECYCLE = new Set(['minds_createMind', 'minds_deleteMind', 'minds_resumeMind', 'minds_stopMind', 'minds_resizeMind', 'minds_setScaling']);
+
+function neverSent(e: unknown): boolean {
+  const code = (e as { cause?: { code?: string } })?.cause?.code ?? (e as { code?: string })?.code;
+  return ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'ENETUNREACH'].includes(String(code));
 }
 
 function retryAfter(res: Response): number | undefined {

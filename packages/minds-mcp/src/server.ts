@@ -55,8 +55,8 @@ const memoryTools: Tool[] = [
     inputSchema: { type: 'object', required: ['id'], additionalProperties: false, properties: { id: str('Storage id.'), ...mindArg } },
     run: async a => store.memories.get(a.id as string, { mind: mindOf(a) } as never) },
   { name: 'update_memory', annotations: WR, description: 'Replace a memory\'s content in place when a fact has changed (keeps one note per idea instead of piling up stale copies).',
-    inputSchema: { type: 'object', required: ['id', 'event_id', 'content'], additionalProperties: false, properties: { id: str('Storage id.'), event_id: str('The eventId remember returned.'), content: str('New content.', { minLength: 1, maxLength: 16000 }), ...mindArg } },
-    run: async a => store.memories.update(a.id as string, { eventId: a.event_id as string, content: a.content as string }, { mind: mindOf(a) } as never) },
+    inputSchema: { type: 'object', required: ['id', 'content'], additionalProperties: false, properties: { id: str('Storage id that remember returned.'), content: str('New content.', { minLength: 1, maxLength: 16000 }), ...mindArg } },
+    run: async a => store.memories.update(a.id as string, { content: a.content as string }, { mind: mindOf(a) } as never) },
 ];
 if (local) memoryTools.push({ name: 'forget', annotations: DEL, description: 'Delete one memory for good.', inputSchema: { type: 'object', required: ['id'], additionalProperties: false, properties: { id: str('Storage id.') } }, run: async a => local.memories.delete(a.id as string) });
 
@@ -91,6 +91,7 @@ const instructions = userMode
   ? 'Long-term memory for this person. Recall before answering anything that may depend on earlier conversations; remember durable facts, decisions and preferences as one self-contained note each; update a note when a fact changes.'
   : 'Minds is the OneOS memory service. Use remember/recall for memory, the *_mind tools for Mind lifecycle, and find_operations + call_operation for graph, analytics, key-value, forgetting and the other Minds engines.';
 
+const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
 function send(msg: Json) { process.stdout.write(JSON.stringify(msg) + '\n'); }
 function errorResult(e: unknown) {
   const err = e instanceof MindsError ? { status: e.status, code: e.code, message: e.message, request_id: e.requestId, outcome: e.outcome }
@@ -103,7 +104,7 @@ async function handle(msg: Json) {
   const reply = (result: unknown) => id !== undefined && send({ jsonrpc: '2.0', id, result });
   switch (method) {
     case 'initialize':
-      return reply({ protocolVersion: (params.protocolVersion as string) ?? '2025-06-18', capabilities: { tools: { listChanged: false } },
+      return reply({ protocolVersion: SUPPORTED.includes(params.protocolVersion as string) ? params.protocolVersion : SUPPORTED[0], capabilities: { tools: { listChanged: false } },
         serverInfo: { name: userMode ? 'minds-user' : 'minds', title: userMode ? 'Minds memory' : 'Minds', version: VERSION }, instructions });
     case 'notifications/initialized': case 'notifications/cancelled': return;
     case 'ping': return reply({});

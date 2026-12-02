@@ -18,6 +18,7 @@ DEFAULT_BASE_URL = "https://os.one.ml/api"
 #: Every Minds operation in the public API (generated from the Genesis OpenAPI document).
 OPERATIONS: List[Dict[str, Any]] = json.loads(resources.files("onesi_minds").joinpath("operations.json").read_text("utf-8"))
 _BY_ID = {o["id"]: o for o in OPERATIONS}
+_LIFECYCLE = {"minds_createMind", "minds_deleteMind", "minds_resumeMind", "minds_stopMind", "minds_resizeMind", "minds_setScaling"}
 
 Memory = Dict[str, Any]
 When = Union[str, datetime, None]
@@ -105,7 +106,8 @@ class _Base:
         values = dict(path or {})
         url_path = op["path"]
         for p in [p["name"] for p in op["params"] if p["in"] == "path"]:
-            v = values.get(p, self.mind if p == "mind_id" else None)
+            default = self.mind if p == "mind_id" and op["method"] != "DELETE" and op["id"] not in _LIFECYCLE else None
+            v = values.get(p, default)
             if v is None:
                 raise MindsError(f'{operation_id} needs path parameter "{p}".', code="INVALID_REQUEST", operation_id=operation_id)
             url_path = url_path.replace("{" + p + "}", quote(str(v), safe=""))
@@ -214,8 +216,10 @@ class Minds(_Base):
     def get_memory(self, storage_id: str, *, mind: Optional[str] = None) -> Memory:
         return self.call("minds_getEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)})
 
-    def update_memory(self, storage_id: str, *, event_id: str, content: str, mind: Optional[str] = None) -> Any:
-        return self.call("minds_updateEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)}, body={"event_id": event_id, "content": content})
+    def update_memory(self, storage_id: str, content: str, *, mind: Optional[str] = None) -> Any:
+        """Replaces a memory's content in place (same storage id, other metadata kept)."""
+        # The API wants event_id equal to the storage id (409 EVENT_ID_MISMATCH otherwise).
+        return self.call("minds_updateEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)}, body={"event_id": storage_id, "content": content})
 
     # -- Minds (instances)
     def list_minds(self, *, limit: Optional[int] = None, after: Optional[str] = None) -> Dict[str, Any]:
@@ -254,6 +258,8 @@ class Minds(_Base):
             delay = min(delay * 1.5, 5)
 
     def _lifecycle(self, op: str, mind_id: str, expected_generation: Optional[int], idempotency_key: Optional[str], extra: Optional[Dict[str, Any]] = None):
+        if not mind_id:
+            raise MindsError(f"{op} needs an explicit Mind id.", code="MIND_REQUIRED")
         gen = expected_generation or self.get_mind(mind_id)["desired_generation"]
         h = {"idempotency-key": idempotency_key or str(uuid.uuid4())}
         if op == "minds_deleteMind":
@@ -336,8 +342,11 @@ class AsyncMinds(_Base):
     async def get_memory(self, storage_id: str, *, mind: Optional[str] = None) -> Memory:
         return await self.call("minds_getEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)})
 
-    async def update_memory(self, storage_id: str, *, event_id: str, content: str, mind: Optional[str] = None) -> Any:
-        return await self.call("minds_updateEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)}, body={"event_id": event_id, "content": content})
+    async def update_memory(self, storage_id: str, content: str, *, mind: Optional[str] = None) -> Any:
+        return await self.call("minds_updateEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)}, body={"event_id": storage_id, "content": content})
+
+    async def remember_many(self, items: Iterable[Union[str, Dict[str, Any]]], *, mind: Optional[str] = None) -> List[Dict[str, str]]:
+        return [await (self.remember(i, mind=mind) if isinstance(i, str) else self.remember(mind=mind, **i)) for i in items]
 
     async def list_minds(self, *, limit: Optional[int] = None, after: Optional[str] = None) -> Dict[str, Any]:
         return await self.call("minds_listMinds", query={"limit": limit, "after": after})
@@ -345,5 +354,58 @@ class AsyncMinds(_Base):
     async def get_mind(self, mind_id: str) -> Dict[str, Any]:
         return await self.call("minds_getMind", path={"mind_id": mind_id})
 
+    async def create_mind(self, name: str, *, plan: Optional[str] = None, profile_id: Optional[str] = None, services: Optional[Sequence[str]] = None,
+                          idempotency_key: Optional[str] = None, wait: Union[bool, float] = False) -> Dict[str, Any]:
+        ctx = (await self.list_minds(limit=1)).get("context_sha256")
+        if not ctx:
+            raise MindsError("The Minds list did not return context_sha256; this key cannot create Minds.", code="NO_CREATION_CONTEXT")
+        body: Dict[str, Any] = {"name": name}
+        if plan:
+            body["plan"] = plan
+        if profile_id:
+            body["profile_id"] = profile_id
+        if services:
+            body["services"] = list(services)
+        out = await self.call("minds_createMind", body=body, headers={"idempotency-key": idempotency_key or str(uuid.uuid4()), "x-genesis-minds-creation-context": ctx})
+        return await self.wait_ready(out["mind_id"], 180 if wait is True else float(wait)) if wait else out
+
+    async def wait_ready(self, mind_id: str, timeout: float = 180) -> Dict[str, Any]:
+        end, delay = time.monotonic() + timeout, 1.0
+        while True:
+            m = await self.get_mind(mind_id)
+            if m.get("status") == "ready" or m.get("observed_state") == "running":
+                return m
+            if m.get("status") in ("failed", "deleted"):
+                raise MindsError(f"Mind {mind_id} is {m.get('status')} ({m.get('error_code')}).", code="MIND_NOT_READY")
+            if time.monotonic() > end:
+                raise MindsError(f"Mind {mind_id} was not ready after {timeout}s (status {m.get('status')}).", code="TIMEOUT")
+            await asyncio.sleep(delay)
+            delay = min(delay * 1.5, 5)
+
+    async def _lifecycle(self, op: str, mind_id: str, expected_generation: Optional[int], idempotency_key: Optional[str], extra: Optional[Dict[str, Any]] = None):
+        if not mind_id:
+            raise MindsError(f"{op} needs an explicit Mind id.", code="MIND_REQUIRED")
+        gen = expected_generation or (await self.get_mind(mind_id))["desired_generation"]
+        h = {"idempotency-key": idempotency_key or str(uuid.uuid4())}
+        if op == "minds_deleteMind":
+            return await self.call(op, path={"mind_id": mind_id}, query={"expected_generation": gen}, headers=h)
+        return await self.call(op, path={"mind_id": mind_id}, body={"expected_generation": gen, **(extra or {})}, headers=h)
+
+    async def resume_mind(self, mind_id: str, *, expected_generation: Optional[int] = None, wake_reason: Optional[str] = None, idempotency_key: Optional[str] = None):
+        return await self._lifecycle("minds_resumeMind", mind_id, expected_generation, idempotency_key, {"wake_reason": wake_reason} if wake_reason else None)
+
+    async def stop_mind(self, mind_id: str, *, expected_generation: Optional[int] = None, idempotency_key: Optional[str] = None):
+        return await self._lifecycle("minds_stopMind", mind_id, expected_generation, idempotency_key)
+
+    async def delete_mind(self, mind_id: str, *, expected_generation: Optional[int] = None, idempotency_key: Optional[str] = None):
+        """Deletes a Mind. Only the key that created it or an org owner may (403 MIND_DELETE_NOT_OWNER otherwise)."""
+        return await self._lifecycle("minds_deleteMind", mind_id, expected_generation, idempotency_key)
+
+    async def resize_mind(self, mind_id: str, profile_id: str, *, expected_generation: Optional[int] = None, idempotency_key: Optional[str] = None):
+        return await self._lifecycle("minds_resizeMind", mind_id, expected_generation, idempotency_key, {"profile_id": profile_id})
+
     async def usage(self, *, from_: When = None, to: When = None) -> Any:
         return await self.call("minds_getUsage", query={"from": _iso(from_), "to": _iso(to)})
+
+    async def profiles(self) -> Any:
+        return await self.call("minds_listProfiles")

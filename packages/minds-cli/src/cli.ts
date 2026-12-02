@@ -19,15 +19,19 @@ import { LocalMind } from '@onesi/minds/local';
 type Flags = Record<string, string | boolean>;
 const HOME_CFG = join(process.env.MINDS_CONFIG_DIR ?? join(homedir(), '.config', 'minds'), 'config.json');
 
+/** Flags that never take a value, so `minds delete --yes <id>` and `minds --json list` parse as meant. */
+const BOOLEAN = new Set(['json', 'yes', 'wait', 'context', 'local', 'user', 'hosted', 'all', 'help', 'version', 'all-tools']);
 function parse(argv: string[]) {
   const pos: string[] = []; const flags: Flags = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') { pos.push(...argv.slice(i + 1)); break; }
     if (a.startsWith('--')) {
-      const [k, v] = a.slice(2).split('=', 2);
-      if (v !== undefined) flags[k] = v;
-      else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('-')) flags[k] = argv[++i];
+      const eq = a.indexOf('=');
+      const k = eq < 0 ? a.slice(2) : a.slice(2, eq);
+      if (eq >= 0) flags[k] = a.slice(eq + 1);
+      else if (BOOLEAN.has(k)) flags[k] = true;
+      else if (argv[i + 1] !== undefined && (argv[i + 1] === '-' || !argv[i + 1].startsWith('--'))) flags[k] = argv[++i];
       else flags[k] = true;
     } else if (a === '-n' || a === '-t') { flags[a === '-n' ? 'limit' : 'tags'] = argv[++i]; }
     else pos.push(a);
@@ -36,7 +40,12 @@ function parse(argv: string[]) {
 }
 
 const readJson = (p: string) => { try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return {}; } };
-const writeJson = (p: string, v: unknown, secret = false) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, JSON.stringify(v, null, 2) + '\n'); if (secret) chmodSync(p, 0o600); };
+const writeJson = (p: string, v: unknown, secret = false) => {
+  mkdirSync(dirname(p), { recursive: true, ...(secret ? { mode: 0o700 } : {}) });
+  // Secret files are created 0600 from the start (no window with umask permissions).
+  writeFileSync(p, JSON.stringify(v, null, 2) + '\n', secret ? { mode: 0o600 } : {});
+  if (secret) chmodSync(p, 0o600);
+};
 
 function findProject(start = process.cwd()): string | undefined {
   for (let d = resolve(start); ; d = dirname(d)) {
@@ -103,10 +112,10 @@ function mcpEntry(kind: 'stdio' | 'http', user: boolean, style: 'shell' | 'vscod
   for (const [n, v] of [['MINDS_API_KEY', c.apiKey], ['MINDS_MIND_ID', c.mind]] as const) { const x = ref(n, v); if (x) env[n] = x; }
   return { command: 'npx', args: ['-y', '@onesi/minds-mcp', ...(user ? ['--user'] : [])], ...(Object.keys(env).length ? { env } : {}) };
 }
-function mergeMcp(file: string, key: string, name: string, entry: unknown) {
+function mergeMcp(file: string, key: string, name: string, entry: unknown, secret = false) {
   const cfg = readJson(file) as Record<string, Record<string, unknown>>;
   cfg[key] = { ...(cfg[key] ?? {}), [name]: entry };
-  writeJson(file, cfg);
+  writeJson(file, cfg, secret);
   return file;
 }
 
@@ -116,7 +125,7 @@ Start (no account):
   minds init                          create .minds/ here with a local Mind
   minds remember "text" [--tags a,b] [--type Decision] [--summary s]
   minds recall "question" [-n 10] [--tags a,b] [--since ISO] [--until ISO] [--context]
-  minds get <id>   minds update <id> --event-id <eid> "new text"   minds forget <id> (local)
+  minds get <id>   minds update <id> "new text"   minds forget <id> (local)
 
 Hosted Minds (OneOS account):
   minds login [--key <org api key>]   save a key (or set MINDS_API_KEY)
@@ -166,11 +175,11 @@ async function main() {
       if (flags.context) return out({ context: formatContext(rows) }, formatContext(rows));
       return out(rows, rows.length ? rows.map(r => `${String(r.timestamp).slice(0, 10)}  ${r.content}${r.tags?.length ? `  [${r.tags.join(', ')}]` : ''}`).join('\n') : 'No matching memories.');
     }
-    case 'get': return out(await store(flags).memories.get(args[0], {} as never));
+    case 'get': if (!args[0]) fail('Usage: minds get <id>', 'USAGE'); return out(await store(flags).memories.get(args[0], {} as never));
     case 'update': {
       const text = args.slice(1).join(' ') || (await readStdin()).trim();
-      if (!args[0] || !text) fail('Usage: minds update <id> --event-id <event id> "new text"', 'USAGE');
-      return out(await store(flags).memories.update(args[0], { eventId: String(flags['event-id'] ?? ''), content: text }, {} as never), 'Updated.');
+      if (!args[0] || !text) fail('Usage: minds update <id> "new text"', 'USAGE');
+      return out(await store(flags).memories.update(args[0], { content: text }, {} as never), 'Updated.');
     }
     case 'forget': {
       const s = store(flags);
@@ -204,9 +213,10 @@ async function main() {
       return out(m, `Mind ${m.mind_id} is ${m.status}. Use it here: minds use ${m.mind_id}`);
     }
     case 'status': return out(await hosted(flags).minds.get(args[0] ?? context(flags).mind ?? fail('Usage: minds status <mind-id>', 'USAGE')));
-    case 'start': case 'resume': return out(await hosted(flags).minds.resume(args[0]), `Starting ${args[0]}.`);
-    case 'stop': return out(await hosted(flags).minds.stop(args[0]), `Stopping ${args[0]}.`);
+    case 'start': case 'resume': if (!args[0]) fail('Usage: minds start <mind-id>', 'USAGE'); return out(await hosted(flags).minds.resume(args[0]), `Starting ${args[0]}.`);
+    case 'stop': if (!args[0]) fail('Usage: minds stop <mind-id>', 'USAGE'); return out(await hosted(flags).minds.stop(args[0]), `Stopping ${args[0]}.`);
     case 'delete': {
+      if (!args[0]) fail('Usage: minds delete <mind-id> --yes', 'USAGE');
       if (!flags.yes) fail(`This deletes Mind ${args[0]} (data archived). Re-run with --yes to confirm.`, 'USAGE');
       return out(await hosted(flags).minds.delete(args[0]), `Deleting ${args[0]}.`);
     }
@@ -224,7 +234,7 @@ async function main() {
       const client = hosted({ ...flags, local: false }, true);
       const done = await local.pushToHosted(client, { mind: c.mind, onProgress: (n, t) => { if (!JSON_OUT) process.stderr.write(`\r${n}/${t}`); } });
       if (!JSON_OUT) process.stderr.write('\n');
-      return out({ pushed: done.length, mind: c.mind }, `Pushed ${done.length} memories into ${c.mind}.`);
+      return out({ pushed: done.length, mind: c.mind }, done.length ? `Pushed ${done.length} new memories into ${c.mind}.` : `Nothing new to push into ${c.mind}.`);
     }
     case 'usage': return out(await hosted(flags).minds.usage({ from: flags.from as string | undefined, to: flags.to as string | undefined }));
     case 'ops': case 'operations': {
@@ -257,11 +267,11 @@ async function main() {
         case 'claude-code': file = mergeMcp('.mcp.json', 'mcpServers', name, entry); break;
         case 'cursor': file = mergeMcp(join('.cursor', 'mcp.json'), 'mcpServers', name, mcpEntry(kind, user, 'vscode', flags)); break;
         case 'copilot': case 'vscode': file = mergeMcp(join('.vscode', 'mcp.json'), 'servers', name, kind === 'http' ? entry : { type: 'stdio', ...mcpEntry(kind, user, 'vscode', flags) }); break;
-        case 'jetbrains': case 'junie': file = mergeMcp(join('.junie', 'mcp', 'mcp.json'), 'mcpServers', name, mcpEntry(kind, user, 'literal', flags)); break;
+        case 'jetbrains': case 'junie': file = mergeMcp(join('.junie', 'mcp', 'mcp.json'), 'mcpServers', name, kind === 'http' ? entry : { command: 'npx', args: ['-y', '@onesi/minds-mcp', ...(user ? ['--user'] : [])] }); break;
         case 'claude-desktop': {
           const p = process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
             : process.platform === 'win32' ? join(process.env.APPDATA ?? homedir(), 'Claude', 'claude_desktop_config.json') : join(homedir(), '.config', 'Claude', 'claude_desktop_config.json');
-          file = mergeMcp(p, 'mcpServers', name, mcpEntry('stdio', user, 'literal', flags)); break;
+          file = mergeMcp(p, 'mcpServers', name, mcpEntry('stdio', user, 'literal', flags), true); break;
         }
         case 'codex': {
           file = join(homedir(), '.codex', 'config.toml');
@@ -274,10 +284,10 @@ async function main() {
           }
           break;
         }
-        case 'openclaw': file = mergeMcp(join(homedir(), '.openclaw', 'openclaw.json'), 'mcpServers', name, mcpEntry(kind, user, 'literal', flags)); break;
+        case 'openclaw': file = mergeMcp(join(homedir(), '.openclaw', 'openclaw.json'), 'mcpServers', name, mcpEntry(kind, user, 'literal', flags), true); break;
         default: fail('Usage: minds setup <claude-code|cursor|codex|copilot|jetbrains|claude-desktop|openclaw> [--user] [--hosted]', 'USAGE');
       }
-      return out({ ok: true, client, file: resolve(file), server: name, transport: kind }, `Added the "${name}" MCP server to ${resolve(file)}.${kind === 'stdio' ? ' It reads MINDS_API_KEY and MINDS_MIND_ID from your environment.' : ' Sign in when your client opens the OAuth page.'}`);
+      return out({ ok: true, client, file: resolve(file), server: name, transport: kind }, `Added the "${name}" MCP server to ${resolve(file)}.${kind === 'stdio' ? ' It reads MINDS_API_KEY and MINDS_MIND_ID from your environment' + (['jetbrains', 'junie'].includes(client) ? ' (set them in the IDE\'s environment; no key is written into the project).' : '.') : ' Sign in when your client opens the OAuth page.'}`);
     }
     default: fail(`Unknown command "${cmd}". Run minds --help.`, 'USAGE');
   }

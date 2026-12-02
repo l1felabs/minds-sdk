@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional, Sequence, Type
 
 from crewai.tools import BaseTool
@@ -49,7 +50,7 @@ class MindsRememberTool(BaseTool):
         self._tags = tuple(tags)
 
     def _run(self, content: str, tags: Optional[List[str]] = None) -> str:
-        r = self._client.remember(content, tags=[*self._tags, *(tags or [])][:16] or None)
+        r = self._client.remember(content[:16000], tags=[*self._tags, *(tags or [])][:16] or None)
         return f"Saved memory {r['id']}."
 
 
@@ -85,10 +86,17 @@ class MindsStorage(_Storage):  # type: ignore[misc,valid-type]
         self.tags = list(tags)
 
     def save(self, value: Any, metadata: Optional[Dict[str, Any]] = None, *args: Any, **kwargs: Any) -> None:
+        text = str(value or "").strip()
+        if not text:
+            return None
         meta = metadata or {}
         agent = meta.get("agent")
-        tags = [*self.tags, *([f"agent:{agent}"[:80]] if agent else [])]
-        self.client.remember(str(value), tags=tags, type="Context")
+        tags = [*self.tags, *([f"agent:{agent}"[:80]] if agent else [])][:16]
+        try:  # ExternalMemory saves in the background of a run; a failed save is logged, never fatal.
+            for i in range(0, len(text), 16000):
+                self.client.remember(text[i:i + 16000], tags=tags, type="Context")
+        except Exception as e:  # noqa: BLE001
+            logging.getLogger("onesi_minds_crewai").warning("Minds save failed: %s", e)
 
     def search(self, query: str, limit: int = 5, score_threshold: float = 0.0, *args: Any, **kwargs: Any) -> List[Dict[str, Any]]:
         rows = self.client.recall(query, limit=limit, tags=self.tags or None)

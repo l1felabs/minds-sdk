@@ -74,7 +74,7 @@ class LocalMind:
             if s > 0 or not q:
                 scored.append((s, d["timestamp"], d))
         scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
-        return [{k: v for k, v in d.items() if k != "deleted"} for _, _, d in scored[: max(1, min(100, limit))]]
+        return [{k: v for k, v in d.items() if k not in ("deleted", "pushed")} for _, _, d in scored[: max(1, min(100, limit))]]
 
     def context(self, query: str, *, max_chars: int = 6000, **kw: Any) -> str:
         return format_context(self.recall(query, **kw), max_chars)
@@ -85,7 +85,7 @@ class LocalMind:
                 return r
         raise KeyError(storage_id)
 
-    def update_memory(self, storage_id: str, *, content: str, event_id: Optional[str] = None, mind: Optional[str] = None) -> Dict[str, str]:
+    def update_memory(self, storage_id: str, content: str, *, mind: Optional[str] = None) -> Dict[str, str]:
         r = self.get_memory(storage_id)
         with open(self.file, "a", encoding="utf-8") as f:
             f.write(json.dumps({**r, "content": content, "updated_at": datetime.now(timezone.utc).isoformat()}) + "\n")
@@ -101,6 +101,16 @@ class LocalMind:
 
     def push_to(self, client: Any, *, mind: Optional[str] = None) -> List[Dict[str, str]]:
         """Copies every local memory into a hosted Mind (oldest first), keeping event ids and timestamps."""
-        rows = sorted(self._rows(), key=lambda r: r["timestamp"])
-        return [client.remember(r["content"], mind=mind, id=r["id"], timestamp=r["timestamp"], type=r.get("event_type"),
-                                summary=r.get("summary"), tags=r.get("tags") or None) for r in rows]
+        target = mind or getattr(client, "mind", None)
+        if not target:
+            raise ValueError("push_to needs a target Mind (mind= or the client's mind).")
+        # Each pushed row records the hosted storage id, so a second run (or a rerun after a failure) skips it.
+        rows = sorted([r for r in self._rows() if target not in (r.get("pushed") or {})], key=lambda r: r["timestamp"])
+        out = []
+        for r in rows:
+            done = client.remember(r["content"], mind=target, id=r["id"], timestamp=r["timestamp"], type=r.get("event_type"),
+                                   summary=r.get("summary"), tags=r.get("tags") or None)
+            with open(self.file, "a", encoding="utf-8") as f:
+                f.write(json.dumps({**r, "pushed": {**(r.get("pushed") or {}), target: done["id"]}}) + "\n")
+            out.append(done)
+        return out

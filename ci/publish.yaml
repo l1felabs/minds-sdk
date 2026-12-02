@@ -28,7 +28,7 @@ steps:
       - -ceu
       - |
         git clone -q https://github.com/l1felabs/minds-sdk.git src && cd src && git checkout -q ${_REF}
-        test "$$(git branch -r --contains HEAD | grep -c 'origin/main$$')" = 1 || { echo "refused: ${_REF} is not on main"; exit 1; }
+        git merge-base --is-ancestor HEAD origin/main || { echo "refused: ${_REF} is not on main"; exit 1; }
         git rev-parse HEAD | tee ../ref.txt
   - id: npm
     name: node:22
@@ -57,7 +57,11 @@ steps:
         [ "${_PYPI}" = 1 ] || { echo "pypi skipped"; exit 0; }
         pip install -q build==1.3.0 twine==6.2.0
         cd src && mkdir -p dist-py
-        for p in onesi-minds onesi-minds-crewai onesi-minds-llamaindex; do python -m build python/$$p -o dist-py/$$p; done
+        for p in onesi-minds onesi-minds-crewai onesi-minds-llamaindex; do
+          ver=$$(python -c "import tomllib;print(tomllib.load(open('python/$$p/pyproject.toml','rb'))['project']['version'])")
+          test "$$ver" = "${_VERSION}" || { echo "refused: $$p is $$ver, not ${_VERSION}"; exit 1; }
+          python -m build python/$$p -o dist-py/$$p
+        done
         ID=$$(curl -sf -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=pypi&format=full")
         TOKEN=$$(curl -sf -X POST https://pypi.org/_/oidc/mint-token -H 'content-type: application/json' -d "{\"token\":\"$$ID\"}" | python -c 'import sys,json;print(json.load(sys.stdin)["token"])')
         for p in onesi-minds onesi-minds-crewai onesi-minds-llamaindex; do

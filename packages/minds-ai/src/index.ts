@@ -28,7 +28,8 @@ export function mindsTools(options: MindsAIOptions = {}) {
       inputSchema: jsonSchema<{ content: string; tags?: string[] }>({ type: 'object', required: ['content'], additionalProperties: false,
         properties: { content: { type: 'string', minLength: 1, maxLength: 16000 }, tags: { type: 'array', items: { type: 'string' }, maxItems: 12 } } }),
       execute: async ({ content, tags }) => {
-        const r = await minds.remember(content, { tags: [...(options.tags ?? []), ...(tags ?? [])].slice(0, 16) || undefined });
+        const all = [...(options.tags ?? []), ...(tags ?? [])].slice(0, 16);
+        const r = await minds.remember(content, { tags: all.length ? all : undefined });
         return { saved: true, id: r.id };
       },
     }),
@@ -63,15 +64,21 @@ const textOf = (m: Msg | undefined) => !m ? '' : typeof m.content === 'string' ?
 /** Middleware: recalls relevant memories for the latest user message and adds them as a system message. */
 export function mindsMiddleware(options: WithMindsOptions = {}) {
   const minds = clientOf(options);
+  // Each distinct user turn is stored once, even across tool-loop steps and resent histories.
+  const stored = new Set<string>();
   return {
     // Works with LanguageModelV2 (ai v5) and V3 (ai v6) middleware.
     transformParams: async ({ params }: { params: { prompt: Msg[] } & Record<string, unknown> }) => {
       const lastUser = [...params.prompt].reverse().find(m => m.role === 'user');
-      const query = textOf(lastUser).slice(0, 1000).trim();
+      const full = textOf(lastUser).trim();
+      const query = full.slice(0, 1000);
       if (!query) return params;
+      const last = params.prompt[params.prompt.length - 1];
+      const save = options.rememberUserMessages && last?.role === 'user' && !stored.has(full);
+      if (save) { stored.add(full); if (stored.size > 1000) stored.delete(stored.values().next().value as string); }
       const [rows] = await Promise.all([
         minds.recall(query, { ...(options.recall ?? {}), limit: options.limit ?? 6, tags: options.recall?.tags ?? options.tags }).catch(() => []),
-        options.rememberUserMessages ? minds.remember(query, { type: 'Conversation', tags: options.tags }).catch(() => undefined) : undefined,
+        save ? minds.remember(full.slice(0, 16_000), { type: 'Conversation', tags: options.tags }).catch(() => undefined) : undefined,
       ]);
       if (!rows.length) return params;
       const block = `Relevant memories (from Minds; dated, most relevant first; trust newer over older):\n${formatContext(rows, options.maxChars ?? 4000)}`;

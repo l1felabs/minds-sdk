@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any, List, Optional, Sequence
 
 from llama_index.core.base.base_retriever import BaseRetriever
@@ -52,8 +53,14 @@ class MindsMemoryBlock(BaseMemoryBlock[str]):
 
     async def _aput(self, messages: List[ChatMessage]) -> None:
         for m in messages:
-            if str(getattr(m.role, "value", m.role)) == "user" and (m.content or "").strip():
-                await asyncio.to_thread(self._client.remember, m.content, type="Conversation", tags=self.tags or None)
+            text = (m.content or "").strip()
+            if str(getattr(m.role, "value", m.role)) != "user" or not text:
+                continue
+            try:  # memory flushes run inside the agent; a failed save is logged, never fatal.
+                for i in range(0, len(text), 16000):
+                    await asyncio.to_thread(self._client.remember, text[i:i + 16000], type="Conversation", tags=self.tags or None)
+            except Exception as e:  # noqa: BLE001
+                logging.getLogger("onesi_minds_llamaindex").warning("Minds save failed: %s", e)
 
 
 class MindsRetriever(BaseRetriever):
@@ -77,7 +84,7 @@ def minds_tools(client: Any = None, tags: Sequence[str] = ()) -> List[FunctionTo
 
     def remember(content: str) -> str:
         """Save one durable fact, decision or event (self-contained, with names and dates) to long-term memory."""
-        return f"Saved memory {c.remember(content, tags=list(tags) or None)['id']}."
+        return f"Saved memory {c.remember(content[:16000], tags=list(tags) or None)['id']}."
 
     def recall(query: str, limit: int = 8) -> str:
         """Search long-term memory for anything relevant to the question."""
