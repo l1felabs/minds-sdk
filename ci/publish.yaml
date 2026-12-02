@@ -3,7 +3,8 @@
 #   gcloud builds submit --no-source --project l1fe-minds-fc --region us-central1 --config ci/publish.yaml \
 #     --service-account projects/l1fe-minds-fc/serviceAccounts/minds-publisher@l1fe-minds-fc.iam.gserviceaccount.com \
 #     --substitutions _REF=<commit on main>,_VERSION=0.1.0
-# npm: GSM minds-npm-publish-token (npm granular token, read+write on the @onesi scope; only minds-publisher@ can read it).
+# npm: GSM minds-npm-publish-token (npm granular token, read+write on all packages, so the unscoped akasha-mcp and the
+#      @minds-sdk org are covered too; only minds-publisher@ can read it). Until a name is ready, list its dir in _SKIP.
 # PyPI: trusted publishing. Each project lists minds-publisher@l1fe-minds-fc.iam.gserviceaccount.com as its Google publisher;
 #       the build mints a short-lived upload token from the SA's own OIDC identity (audience "pypi"). No PyPI token is stored.
 substitutions:
@@ -11,6 +12,8 @@ substitutions:
   _VERSION: 0.1.0
   _NPM: '1'
   _PYPI: '1'
+  # space-separated package dirs to leave out this run (for example minds-sdk-typescript before the npm org minds-sdk exists)
+  _SKIP: ''
 options:
   logging: CLOUD_LOGGING_ONLY
   dynamicSubstitutions: true
@@ -40,14 +43,15 @@ steps:
         [ "${_NPM}" = 1 ] || { echo "npm skipped"; exit 0; }
         cd src && npm ci --no-audit --no-fund && npm run build
         printf '//registry.npmjs.org/:_authToken=%s\n' "$$NPM_TOKEN" > ~/.npmrc
-        for p in minds minds-mcp minds-ai minds-cli; do
+        for p in minds minds-ai minds-mcp minds-cli akasha-mcp minds-sdk-typescript; do
+          case " ${_SKIP} " in *" $$p "*) echo "skipped $$p"; continue;; esac
           name=$$(node -p "require('./packages/$$p/package.json').name"); ver=$$(node -p "require('./packages/$$p/package.json').version")
           test "$$ver" = "${_VERSION}" || { echo "refused: $$name is $$ver, not ${_VERSION}"; exit 1; }
           if npm view "$$name@$$ver" version >/dev/null 2>&1; then echo "$$name@$$ver already on npm"; else (cd packages/$$p && npm publish --access public); fi
         done
         rm -f ~/.npmrc
         sleep 20
-        for p in minds minds-mcp minds-ai minds-cli; do npm view "@onesi/$$p@${_VERSION}" name version dist.integrity --json; done
+        for p in minds minds-ai minds-mcp minds-cli akasha-mcp minds-sdk-typescript; do case " ${_SKIP} " in *" $$p "*) continue;; esac; n=$$(node -p "require('./packages/$$p/package.json').name"); npm view "$$n@${_VERSION}" name version dist.integrity --json; done
   - id: pypi
     name: python:3.12
     entrypoint: bash
@@ -57,15 +61,16 @@ steps:
         [ "${_PYPI}" = 1 ] || { echo "pypi skipped"; exit 0; }
         pip install -q build==1.3.0 twine==6.2.0
         cd src && mkdir -p dist-py
-        for p in onesi-minds onesi-minds-crewai onesi-minds-llamaindex; do
+        for p in onesi-minds onesi-minds-crewai onesi-minds-llamaindex akasha-sdk; do
+          case " ${_SKIP} " in *" $$p "*) echo "skipped $$p"; continue;; esac
           ver=$$(python -c "import tomllib;print(tomllib.load(open('python/$$p/pyproject.toml','rb'))['project']['version'])")
           test "$$ver" = "${_VERSION}" || { echo "refused: $$p is $$ver, not ${_VERSION}"; exit 1; }
           python -m build python/$$p -o dist-py/$$p
         done
         ID=$$(curl -sf -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=pypi&format=full")
         TOKEN=$$(curl -sf -X POST https://pypi.org/_/oidc/mint-token -H 'content-type: application/json' -d "{\"token\":\"$$ID\"}" | python -c 'import sys,json;print(json.load(sys.stdin)["token"])')
-        for p in onesi-minds onesi-minds-crewai onesi-minds-llamaindex; do
+        for p in $$(ls dist-py); do
           TWINE_USERNAME=__token__ TWINE_PASSWORD="$$TOKEN" twine upload --skip-existing --non-interactive dist-py/$$p/*
         done
         sleep 30
-        for p in onesi-minds onesi-minds-crewai onesi-minds-llamaindex; do curl -sf "https://pypi.org/pypi/$$p/${_VERSION}/json" | python -c 'import sys,json;d=json.load(sys.stdin);print(d["info"]["name"],d["info"]["version"],[u["digests"]["sha256"][:16] for u in d["urls"]])'; done
+        for p in $$(ls dist-py); do curl -sf "https://pypi.org/pypi/$$p/${_VERSION}/json" | python -c 'import sys,json;d=json.load(sys.stdin);print(d["info"]["name"],d["info"]["version"],[u["digests"]["sha256"][:16] for u in d["urls"]])'; done

@@ -1,0 +1,16 @@
+{
+  "name": "akasha-mcp",
+  "version": "0.1.0",
+  "description": "The akasha-mcp bridge: connects Claude Desktop, Cursor and other MCP clients to a Mind (Minds, OneOS). Same server as @onesi/minds-mcp, configured with AKASHA_URL, AKASHA_TOKEN and AKASHA_MIND.",
+  "license": "Apache-2.0",
+  "author": "L1fe AI, Inc.",
+  "homepage": "https://one.ml/oneos/minds",
+  "repository": { "type": "git", "url": "git+https://github.com/l1felabs/minds-sdk.git", "directory": "packages/akasha-mcp" },
+  "keywords": ["akasha", "minds", "oneos", "mcp", "memory"],
+  "type": "module",
+  "bin": { "akasha-mcp": "bin/akasha-mcp.js" },
+  "files": ["bin", "README.md"],
+  "engines": { "node": ">=18" },
+  "dependencies": { "@onesi/minds-mcp": "^0.1.0" },
+  "scripts": { "build": "node -e \"\"" }
+}

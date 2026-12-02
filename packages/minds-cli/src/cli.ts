@@ -139,14 +139,52 @@ Hosted Minds (OneOS account):
 
 Agents and editors:
   minds mcp [--user] [--local]        run the MCP server on stdio
+  minds mcp-info [--user]             list the MCP tools
   minds setup <claude-code|cursor|codex|copilot|jetbrains|claude-desktop|openclaw> [--user] [--hosted]
 
 Global: --json  --mind <id>  --local
+The same CLI also answers as "cogs" (cogs login, cogs instances use, cogs memory search, cogs mcp setup-claude, cogs mcp info).
 `;
 
-async function main() {
-  const { pos, flags } = parse(process.argv.slice(2));
+/**
+ * `cogs` is the same CLI under the command names on the Minds site (cogs login, cogs instances use,
+ * cogs memory search, cogs mcp setup-claude, ...). Each cogs command maps onto a minds command.
+ */
+export function cogsToMinds(argv: string[]): string[] | { unavailable: string } {
+  const [a, b, ...rest] = argv;
+  const two = `${a ?? ''} ${b ?? ''}`.trim();
+  switch (two) {
+    case 'memory search': case 'memory retrieval-hybrid': case 'memory recall': case 'memory query': return ['recall', ...rest];
+    case 'memory add': case 'memory remember': case 'memory store': return ['remember', ...rest];
+    case 'memory get': return ['get', ...rest];
+    case 'memory update': return ['update', ...rest];
+    case 'instances use': return ['use', ...rest];
+    case 'instances add': return rest.length >= 2 ? ['use', ...rest.slice(1)] : ['use', ...rest];
+    case 'instances list': case 'instances ls': return ['list', ...rest];
+    case 'instances create': return ['create', ...rest];
+    case 'mcp setup-claude': return ['setup', 'claude-desktop', ...rest];
+    case 'mcp setup-claude-code': return ['setup', 'claude-code', ...rest];
+    case 'mcp setup-cursor': return ['setup', 'cursor', ...rest];
+    case 'mcp setup': return ['setup', ...rest];
+    case 'mcp info': return ['mcp-info', ...rest];
+    case 'mcp serve': case 'mcp run': return ['mcp', ...rest];
+  }
+  if (a === 'storage' || a === 'control-room' || a === 'volumes') return { unavailable: `cogs ${two}` };
+  return argv;
+}
+
+export async function main(argv: string[] = process.argv.slice(2), mode: 'minds' | 'cogs' = 'minds') {
+  const parsed = parse(argv);
+  const flags = parsed.flags;
+  let pos = parsed.pos;
   JSON_OUT = flags.json === true;
+  if (mode === 'cogs') {
+    const mapped = cogsToMinds(pos);
+    if (!Array.isArray(mapped)) fail(`${mapped.unavailable} is not available yet: Minds backups, volumes and the control room are not in the public API. Run \`minds ops\` for what is.`, 'NOT_AVAILABLE');
+    pos = mapped;
+  }
+  // `minds mcp info` is the same as `minds mcp-info`, whatever flags surround it.
+  if (pos[0] === 'mcp' && pos[1] === 'info') pos = ['mcp-info', ...pos.slice(2)];
   const [cmd, ...args] = pos;
   if (flags.version || cmd === 'version') return out({ version: VERSION }, VERSION);
   if (!cmd || flags.help || cmd === 'help') return void process.stdout.write(HELP);
@@ -256,6 +294,34 @@ async function main() {
       const child = spawn(process.execPath, [bin, ...extra], { stdio: 'inherit', env: { ...process.env, ...(c.apiKey ? { MINDS_API_KEY: c.apiKey } : {}), ...(c.mind ? { MINDS_MIND_ID: c.mind } : {}), ...(c.baseUrl ? { MINDS_BASE_URL: c.baseUrl } : {}) } });
       return void child.on('exit', code => process.exit(code ?? 0));
     }
+    case 'mcp-info': {
+      const require = createRequire(import.meta.url);
+      const bin = join(dirname(require.resolve('@onesi/minds-mcp/package.json')), 'dist', 'server.js');
+      const c = context(flags);
+      const extra = [...(flags.user ? ['--user'] : []), ...(c.local ? ['--local', c.projDir ?? '.minds'] : [])];
+      const child = spawn(process.execPath, [bin, ...extra], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, MINDS_API_KEY: c.apiKey ?? 'not-needed-for-listing' } });
+      let buf = '';
+      const tools = await new Promise<{ name: string; description: string }[]>((resolveTools, reject) => {
+        const timer = setTimeout(() => { child.kill(); reject(new Error('The MCP server did not list its tools within 20 s.')); }, 20_000);
+        const done = (fn: () => void) => { clearTimeout(timer); fn(); };
+        child.stdout.on('data', d => {
+          buf += d;
+          let i: number;
+          while ((i = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, i); buf = buf.slice(i + 1);
+            if (!line.trim()) continue;
+            try { const msg = JSON.parse(line); if (msg.id === 1) { child.kill(); done(() => msg.result?.tools ? resolveTools(msg.result.tools) : reject(new Error(`MCP server answered: ${JSON.stringify(msg.error ?? msg)}`))); } }
+            catch (e) { child.kill(); done(() => reject(e)); }
+          }
+        });
+        child.on('error', e => done(() => reject(e)));
+        child.on('exit', code => done(() => reject(new Error(`The MCP server exited (code ${code}) before listing its tools.`))));
+        child.stdin.on('error', () => { /* the exit handler reports a server that died */ });
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n');
+      });
+      return out({ server: flags.user ? 'minds-user' : 'minds', hosted: MCP_URL, tools: tools.map(t => t.name) },
+        `MCP server: minds-mcp${flags.user ? ' --user' : ''} (stdio), hosted: ${MCP_URL}\n${tools.map(t => `  ${t.name.padEnd(18)} ${t.description.split('. ')[0]}`).join('\n')}`);
+    }
     case 'setup': {
       const client = args[0];
       const kind = flags.hosted ? 'http' : 'stdio';
@@ -293,7 +359,12 @@ async function main() {
   }
 }
 
-main().catch(e => {
-  if (e instanceof MindsError) fail(e.message, e.code, e.status);
-  fail((e as Error)?.message ?? String(e));
-});
+export function runCli(mode: 'minds' | 'cogs') {
+  main(process.argv.slice(2), mode).catch(e => {
+    if (e instanceof MindsError) fail(e.message, e.code, e.status);
+    fail((e as Error)?.message ?? String(e));
+  });
+}
+
+// Run when executed as the minds bin (not when imported by the cogs entry point).
+if (!(globalThis as { __MINDS_COGS__?: boolean }).__MINDS_COGS__) runCli('minds');

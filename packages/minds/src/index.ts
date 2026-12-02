@@ -213,8 +213,11 @@ export class Minds {
   }
 
   readonly memories = {
-    get: (storageId: string, options: { mind?: string } & RequestOptions = {}) =>
-      this.call<Memory>('minds_getEpisodicMemory', { path: { storage_id: storageId }, query: { mind: this.mindId(options.mind) }, signal: options.signal }),
+    /** Reads one memory by storage id (the API wraps it as { item }; this returns the memory itself). */
+    get: async (storageId: string, options: { mind?: string } & RequestOptions = {}): Promise<Memory> => {
+      const out = await this.call<{ item?: Memory } & Partial<Memory>>('minds_getEpisodicMemory', { path: { storage_id: storageId }, query: { mind: this.mindId(options.mind) }, signal: options.signal });
+      return (out && typeof out === 'object' && 'item' in out && out.item ? out.item : out) as Memory;
+    },
     /** Replaces a memory's content in place (same storage id, other metadata kept). */
     update: (storageId: string, input: { content: string } | string, options: { mind?: string } & RequestOptions = {}) =>
       this.call<unknown>('minds_updateEpisodicMemory', { path: { storage_id: storageId }, query: { mind: this.mindId(options.mind) },
@@ -306,7 +309,8 @@ export class Minds {
     const hasBody = input.body !== undefined;
     if (hasBody) headers['content-type'] = 'application/json';
     const write = op.method !== 'GET';
-    const idempotent = !write || !!headers['idempotency-key'];
+    // Reads retry; of the keyed writes only create may repeat with its key. Resume/stop/delete/resize/scaling never auto-retry (API rule).
+    const idempotent = !write || (!!headers['idempotency-key'] && !NO_RETRY.has(op.id));
     for (let attempt = 0; ; attempt++) {
       const ctrl = new AbortController();
       const onAbort = () => ctrl.abort(input.signal?.reason);
@@ -362,6 +366,7 @@ export interface MindInfo {
   [extra: string]: unknown;
 }
 
+const NO_RETRY = new Set(['minds_deleteMind', 'minds_resumeMind', 'minds_stopMind', 'minds_resizeMind', 'minds_setScaling']);
 const LIFECYCLE = new Set(['minds_createMind', 'minds_deleteMind', 'minds_resumeMind', 'minds_stopMind', 'minds_resizeMind', 'minds_setScaling']);
 
 function neverSent(e: unknown): boolean {

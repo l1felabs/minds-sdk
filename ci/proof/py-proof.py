@@ -80,6 +80,17 @@ def _():
     return {"ok": 1}
 
 
+def _akasha():
+    import akasha
+    rows = akasha.AkashaClient().recall(f"{tag} invoices sent", limit=20)
+    assert any(tag in r["content"] for r in rows), rows
+    return {"rows": len(rows), "client": akasha.AkashaClient.__name__}
+
+
+if not os.environ.get("PROOF_SKIP_AKASHA_SDK"):
+    check("site_names.akasha_sdk")(_akasha)
+
+
 if os.environ.get("PROOF_CREWAI", "1") == "1":
     @check("crewai.tools_and_storage")
     def _():

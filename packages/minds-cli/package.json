@@ -8,7 +8,7 @@
   "repository": { "type": "git", "url": "git+https://github.com/l1felabs/minds-sdk.git", "directory": "packages/minds-cli" },
   "keywords": ["minds", "oneos", "memory", "agent-memory", "mcp", "ai-agents"],
   "type": "module",
-  "bin": { "minds": "dist/cli.js" }, "main": "dist/cli.js",
+  "bin": { "minds": "dist/cli.js", "cogs": "dist/cogs.js" }, "main": "dist/cli.js",
   "files": ["dist", "README.md"],
   "engines": { "node": ">=18" },
   "dependencies": { "@onesi/minds": "^0.1.0", "@onesi/minds-mcp": "^0.1.0" },

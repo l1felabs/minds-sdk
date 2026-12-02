@@ -1,0 +1,21 @@
+{
+  "name": "@minds-sdk/typescript",
+  "version": "0.1.0",
+  "description": "The Minds TypeScript SDK under the name on the Minds site. Same code as @onesi/minds: remember, recall, every Minds operation, and a local Mind with no account. ESM and CommonJS, Node 18+.",
+  "license": "Apache-2.0",
+  "author": "L1fe AI, Inc.",
+  "homepage": "https://one.ml/oneos/minds",
+  "repository": { "type": "git", "url": "git+https://github.com/l1felabs/minds-sdk.git", "directory": "packages/minds-sdk-typescript" },
+  "keywords": ["minds", "oneos", "memory", "agent-memory", "sdk"],
+  "type": "module",
+  "main": "./index.cjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": { "import": { "types": "./index.d.ts", "default": "./index.js" }, "require": { "types": "./index.d.ts", "default": "./index.cjs" } },
+    "./local": { "import": { "types": "./local.d.ts", "default": "./local.js" }, "require": { "types": "./local.d.ts", "default": "./local.cjs" } }
+  },
+  "files": ["index.js", "index.cjs", "index.d.ts", "local.js", "local.cjs", "local.d.ts", "README.md"],
+  "engines": { "node": ">=18" },
+  "dependencies": { "@onesi/minds": "0.1.0" },
+  "scripts": { "build": "node -e \"\"" }
+}

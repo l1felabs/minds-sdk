@@ -10,6 +10,8 @@ substitutions:
   _SOURCE: local
   _VERSION: 0.1.0
   _AI_VERSION: '5'
+  # same meaning as in publish.yaml: package dirs / PyPI projects not published this round
+  _SKIP: ''
 options:
   machineType: E2_HIGHCPU_8
   logging: CLOUD_LOGGING_ONLY
@@ -30,7 +32,7 @@ steps:
         npm ci --no-audit --no-fund
         npm run build
         mkdir -p out/npm
-        for p in minds minds-ai minds-mcp minds-cli; do (cd packages/$$p && npm pack --silent --pack-destination ../../out/npm); done
+        for p in minds minds-ai minds-mcp minds-cli akasha-mcp minds-sdk-typescript; do (cd packages/$$p && npm pack --silent --pack-destination ../../out/npm); done
         ls -la out/npm
         # offline checks: CJS + ESM load, MCP handshake, local Mind
         node -e "const m=require('./packages/minds');if(!m.Minds||m.OPERATIONS.length<150)process.exit(1);console.log('cjs ok',m.OPERATIONS.length,'operations')"
@@ -44,7 +46,7 @@ steps:
       - |
         pip install -q build==1.3.0
         mkdir -p out/py
-        for p in onesi-minds onesi-minds-crewai onesi-minds-llamaindex; do python -m build python/$$p -o out/py; done
+        for p in onesi-minds onesi-minds-crewai onesi-minds-llamaindex akasha-sdk; do python -m build python/$$p -o out/py; done
         ls -la out/py
   - id: plugin-validate
     name: node:22
@@ -67,7 +69,10 @@ steps:
         export MINDS_MIND_ID=${_MIND_ID} PROOF_TAG=proof-npm-$BUILD_ID
         mkdir -p /tmp/clean && cd /tmp/clean && npm init -y >/dev/null
         if [ "${_SOURCE}" = registry ]; then
-          npm i --no-audit --no-fund @onesi/minds@${_VERSION} @onesi/minds-ai@${_VERSION} @onesi/minds-mcp@${_VERSION} @onesi/minds-cli@${_VERSION} ai@${_AI_VERSION}
+          pk="@onesi/minds@${_VERSION} @onesi/minds-ai@${_VERSION} @onesi/minds-mcp@${_VERSION} @onesi/minds-cli@${_VERSION}"
+          case " ${_SKIP} " in *" akasha-mcp "*) export PROOF_SKIP_AKASHA_MCP=1;; *) pk="$$pk akasha-mcp@${_VERSION}";; esac
+          case " ${_SKIP} " in *" minds-sdk-typescript "*) export PROOF_SKIP_MINDS_SDK_TS=1;; *) pk="$$pk @minds-sdk/typescript@${_VERSION}";; esac
+          npm i --no-audit --no-fund $$pk ai@${_AI_VERSION}
         else
           npm i --no-audit --no-fund /workspace/out/npm/*.tgz ai@${_AI_VERSION}
         fi
@@ -84,11 +89,13 @@ steps:
         export MINDS_MIND_ID=${_MIND_ID} PROOF_TAG=proof-py-$BUILD_ID
         python -m venv /tmp/v && . /tmp/v/bin/activate && pip install -q -U pip
         if [ "${_SOURCE}" = registry ]; then
-          pip install -q "onesi-minds==${_VERSION}" "onesi-minds-crewai==${_VERSION}" "onesi-minds-llamaindex==${_VERSION}"
+          pk="onesi-minds==${_VERSION} onesi-minds-crewai==${_VERSION} onesi-minds-llamaindex==${_VERSION}"
+          case " ${_SKIP} " in *" akasha-sdk "*) export PROOF_SKIP_AKASHA_SDK=1;; *) pk="$$pk akasha-sdk==${_VERSION}";; esac
+          pip install -q $$pk
         else
-          pip install -q --find-links /workspace/out/py onesi-minds onesi-minds-crewai onesi-minds-llamaindex
+          pip install -q --find-links /workspace/out/py onesi-minds onesi-minds-crewai onesi-minds-llamaindex akasha-sdk
         fi
-        pip list 2>/dev/null | grep -i -E "onesi|crewai|llama-index-core|httpx"
+        pip list 2>/dev/null | grep -i -E "onesi|akasha|crewai|llama-index-core|httpx"
         cd /tmp && python /workspace/ci/proof/py-proof.py | tee /workspace/out/proof-py-${_SOURCE}.jsonl; echo $${PIPESTATUS[0]} > /workspace/out/rc-py
   - id: upload
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim

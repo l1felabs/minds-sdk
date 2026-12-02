@@ -18,6 +18,7 @@ DEFAULT_BASE_URL = "https://os.one.ml/api"
 #: Every Minds operation in the public API (generated from the Genesis OpenAPI document).
 OPERATIONS: List[Dict[str, Any]] = json.loads(resources.files("onesi_minds").joinpath("operations.json").read_text("utf-8"))
 _BY_ID = {o["id"]: o for o in OPERATIONS}
+_NO_RETRY = {"minds_deleteMind", "minds_resumeMind", "minds_stopMind", "minds_resizeMind", "minds_setScaling"}
 _LIFECYCLE = {"minds_createMind", "minds_deleteMind", "minds_resumeMind", "minds_stopMind", "minds_resizeMind", "minds_setScaling"}
 
 Memory = Dict[str, Any]
@@ -47,6 +48,11 @@ def _iso(v: When) -> Optional[str]:
 
 def _ts(v: str) -> float:
     return datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
+
+
+def _item(value: Any) -> Any:
+    """The API wraps one memory as {"item": {...}} (Minds.ReadMemory); return the memory itself."""
+    return value["item"] if isinstance(value, dict) and isinstance(value.get("item"), dict) else value
 
 
 def format_context(rows: Sequence[Memory], max_chars: int = 6000) -> str:
@@ -172,7 +178,7 @@ class Minds(_Base):
              body: Any = None, headers: Optional[Dict[str, str]] = None) -> Any:
         """Calls any Minds operation by its operationId. Raises MindsError with the API's own code."""
         op, url, kw = self._prepare(operation_id, path, query, body, headers)
-        idempotent = op["method"] == "GET" or "idempotency-key" in kw["headers"]
+        idempotent = op["method"] == "GET" or ("idempotency-key" in kw["headers"] and op["id"] not in _NO_RETRY)
         for attempt in range(self.max_retries + 1):
             res = None
             try:
@@ -214,7 +220,7 @@ class Minds(_Base):
         return format_context(self.recall(query, **kw), max_chars)
 
     def get_memory(self, storage_id: str, *, mind: Optional[str] = None) -> Memory:
-        return self.call("minds_getEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)})
+        return _item(self.call("minds_getEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)}))
 
     def update_memory(self, storage_id: str, content: str, *, mind: Optional[str] = None) -> Any:
         """Replaces a memory's content in place (same storage id, other metadata kept)."""
@@ -305,7 +311,7 @@ class AsyncMinds(_Base):
     async def call(self, operation_id: str, *, path: Optional[Dict[str, Any]] = None, query: Optional[Dict[str, Any]] = None,
                    body: Any = None, headers: Optional[Dict[str, str]] = None) -> Any:
         op, url, kw = self._prepare(operation_id, path, query, body, headers)
-        idempotent = op["method"] == "GET" or "idempotency-key" in kw["headers"]
+        idempotent = op["method"] == "GET" or ("idempotency-key" in kw["headers"] and op["id"] not in _NO_RETRY)
         for attempt in range(self.max_retries + 1):
             try:
                 res = await self._http.request(op["method"], url, **kw)
@@ -340,7 +346,7 @@ class AsyncMinds(_Base):
         return format_context(await self.recall(query, **kw), max_chars)
 
     async def get_memory(self, storage_id: str, *, mind: Optional[str] = None) -> Memory:
-        return await self.call("minds_getEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)})
+        return _item(await self.call("minds_getEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)}))
 
     async def update_memory(self, storage_id: str, content: str, *, mind: Optional[str] = None) -> Any:
         return await self.call("minds_updateEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)}, body={"event_id": storage_id, "content": content})
