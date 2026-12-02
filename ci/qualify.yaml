@@ -10,6 +10,8 @@ substitutions:
   _SOURCE: local
   _VERSION: 0.1.0
   _AI_VERSION: '5'
+  # 1 = also create + delete a Mind through the CLI and through MCP delete_mind (needs free Mind quota)
+  _PROOF_DELETE: '1'
   # same meaning as in publish.yaml: package dirs / PyPI projects not published this round
   _SKIP: ''
 options:
@@ -66,7 +68,7 @@ steps:
     args:
       - -ceu
       - |
-        export MINDS_MIND_ID=${_MIND_ID} PROOF_TAG=proof-npm-$BUILD_ID
+        export MINDS_MIND_ID=${_MIND_ID} PROOF_TAG=proof-npm-$BUILD_ID PROOF_DELETE=${_PROOF_DELETE} BUILD_ID=$BUILD_ID
         mkdir -p /tmp/clean && cd /tmp/clean && npm init -y >/dev/null
         if [ "${_SOURCE}" = registry ]; then
           pk="@onesi/minds@${_VERSION} @onesi/minds-ai@${_VERSION} @onesi/minds-mcp@${_VERSION} @onesi/minds-cli@${_VERSION}"
