@@ -213,8 +213,11 @@ export class Minds {
   }
 
   readonly memories = {
-    get: (storageId: string, options: { mind?: string } & RequestOptions = {}) =>
-      this.call<Memory>('minds_getEpisodicMemory', { path: { storage_id: storageId }, query: { mind: this.mindId(options.mind) }, signal: options.signal }),
+    /** Reads one memory by storage id (the API wraps it as { item }; this returns the memory itself). */
+    get: async (storageId: string, options: { mind?: string } & RequestOptions = {}): Promise<Memory> => {
+      const out = await this.call<{ item?: Memory } & Partial<Memory>>('minds_getEpisodicMemory', { path: { storage_id: storageId }, query: { mind: this.mindId(options.mind) }, signal: options.signal });
+      return (out && typeof out === 'object' && 'item' in out && out.item ? out.item : out) as Memory;
+    },
     /** Replaces a memory's content in place (same storage id, other metadata kept). */
     update: (storageId: string, input: { content: string } | string, options: { mind?: string } & RequestOptions = {}) =>
       this.call<unknown>('minds_updateEpisodicMemory', { path: { storage_id: storageId }, query: { mind: this.mindId(options.mind) },

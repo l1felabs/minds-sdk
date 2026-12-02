@@ -50,6 +50,11 @@ def _ts(v: str) -> float:
     return datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
 
 
+def _item(value: Any) -> Any:
+    """The API wraps one memory as {"item": {...}} (Minds.ReadMemory); return the memory itself."""
+    return value["item"] if isinstance(value, dict) and isinstance(value.get("item"), dict) else value
+
+
 def format_context(rows: Sequence[Memory], max_chars: int = 6000) -> str:
     """Memories as dated lines a model can cite: ``[1] 2026-12-02 (Decision; tags) content``."""
     out: List[str] = []
@@ -215,7 +220,7 @@ class Minds(_Base):
         return format_context(self.recall(query, **kw), max_chars)
 
     def get_memory(self, storage_id: str, *, mind: Optional[str] = None) -> Memory:
-        return self.call("minds_getEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)})
+        return _item(self.call("minds_getEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)}))
 
     def update_memory(self, storage_id: str, content: str, *, mind: Optional[str] = None) -> Any:
         """Replaces a memory's content in place (same storage id, other metadata kept)."""
@@ -341,7 +346,7 @@ class AsyncMinds(_Base):
         return format_context(await self.recall(query, **kw), max_chars)
 
     async def get_memory(self, storage_id: str, *, mind: Optional[str] = None) -> Memory:
-        return await self.call("minds_getEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)})
+        return _item(await self.call("minds_getEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)}))
 
     async def update_memory(self, storage_id: str, content: str, *, mind: Optional[str] = None) -> Any:
         return await self.call("minds_updateEpisodicMemory", path={"storage_id": storage_id}, query={"mind": self._mind(mind)}, body={"event_id": storage_id, "content": content})

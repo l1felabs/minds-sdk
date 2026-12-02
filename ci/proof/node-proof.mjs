@@ -58,7 +58,8 @@ await check('mcp.user', async () => {
 const cli = (...a) => execFileSync('npx', ['--no-install', 'minds', ...a], { encoding: 'utf8', env: process.env });
 await check('cli.hosted', async () => { const s = JSON.parse(cli('remember', `${tag}: the CLI remembers that the staging database is Postgres 17.`, '--tags', `${tag},cli`, '--json')); const rows = await until(async () => { const x = JSON.parse(cli('recall', `${tag} staging database Postgres`, '--json')); return x.find(m => m.content.includes('Postgres 17')) ? x : undefined; }); return { saved: s.id, recalled: rows.length }; });
 await check('cli.no_account_init', async () => { const dir = mkdtempSync(join(tmpdir(), 'minds-noacct-')); const env = { ...process.env, MINDS_API_KEY: '', GENESIS_API_KEY: '', MINDS_MIND_ID: '', MINDS_CONFIG_DIR: join(dir, 'cfg') };
-  const run = (...a) => execFileSync('npx', ['--no-install', 'minds', ...a], { encoding: 'utf8', env, cwd: dir });
+  const bin = join(process.cwd(), 'node_modules', '.bin', 'minds');
+  const run = (...a) => execFileSync(bin, a, { encoding: 'utf8', env, cwd: dir });
   run('init', '--json'); run('remember', 'No-account note: we deploy with Cloud Build.'); const rows = JSON.parse(run('recall', 'how do we deploy', '--json')); if (!rows[0]?.content.includes('Cloud Build')) throw new Error('local recall failed'); return { local_rows: rows.length }; });
 await check('local.sdk', async () => { const l = new LocalMind(mkdtempSync(join(tmpdir(), 'lm-'))); await l.remember('Billing moved to Postgres in March', { tags: ['decision'] }); await l.remember('Lunch was pizza'); const r = await l.recall('billing database'); if (r.length !== 1) throw new Error(JSON.stringify(r)); return { ok: 1 }; });
 
