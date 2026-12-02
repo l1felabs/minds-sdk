@@ -76,6 +76,27 @@ if (!process.env.PROOF_SKIP_AKASHA_MCP) await check('site_names.akasha_mcp', asy
 await check('site_names.cogs_cli', async () => { const rows = JSON.parse(execFileSync('npx', ['--no-install', 'cogs', 'memory', 'search', `${tag} staging database`, '--json'], { encoding: 'utf8', env: process.env }));
   if (!rows.some(m => m.content.includes('Postgres 17'))) throw new Error('cogs memory search found nothing'); return { rows: rows.length }; });
 
+// Delete through each surface: every check makes its own Mind, deletes it, and reads it back as deleted.
+const readBackDeleted = async (id) => until(async () => { const g = await minds.minds.get(id); return g.status === 'deleted' ? g : undefined; }, 120000);
+if (process.env.PROOF_DELETE === '1') {
+  await check('cli.delete_mind', async () => {
+    const c = JSON.parse(cli('create', `Sandbox sdk-proof-cli-${process.env.BUILD_ID?.slice(0, 8) ?? Date.now()}`, '--wait', '--json'));
+    if (c.status !== 'ready') throw new Error(`created Mind is ${c.status}`);
+    const d = JSON.parse(cli('delete', c.mind_id, '--yes', '--json'));
+    const g = await readBackDeleted(c.mind_id);
+    return { mind: c.mind_id, created: c.status, delete_answer: d.desired_state, read_back: g.status, at: g.updated_at };
+  });
+  await check('mcp.delete_mind', async () => {
+    const created = await mcp([], [{ method: 'initialize', params: {} }, { method: 'tools/call', params: { name: 'create_mind', arguments: { name: `Sandbox sdk-proof-mcp-${process.env.BUILD_ID?.slice(0, 8) ?? Date.now()}`, wait: true } } }]);
+    const c = created.get(2).result; if (c.isError) throw new Error(JSON.stringify(c.structuredContent));
+    const id = c.structuredContent.mind_id;
+    const deleted = await mcp([], [{ method: 'initialize', params: {} }, { method: 'tools/call', params: { name: 'delete_mind', arguments: { mind_id: id } } }]);
+    const d = deleted.get(2).result; if (d.isError) throw new Error(JSON.stringify(d.structuredContent));
+    const g = await until(async () => { const r = await mcp([], [{ method: 'initialize', params: {} }, { method: 'tools/call', params: { name: 'get_mind', arguments: { mind_id: id } } }]); const x = r.get(2).result.structuredContent; return x.status === 'deleted' ? x : undefined; }, 120000);
+    return { mind: id, created: c.structuredContent.status, delete_answer: d.structuredContent.desired_state, read_back: g.status, at: g.updated_at };
+  });
+}
+
 const failed = results.filter(r => !r.ok);
 console.log(JSON.stringify({ summary: { passed: results.length - failed.length, failed: failed.map(f => f.name), tag, mind } }));
 process.exit(failed.length ? 1 : 0);
