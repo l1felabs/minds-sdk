@@ -79,6 +79,13 @@ await check('site_names.cogs_cli', async () => { const rows = JSON.parse(execFil
 // Delete through each surface: every check makes its own Mind, deletes it, and reads it back as deleted.
 const readBackDeleted = async (id) => until(async () => { const g = await minds.minds.get(id); return g.status === 'deleted' ? g : undefined; }, 120000);
 if (process.env.PROOF_DELETE === '1') {
+  await check('sdk.delete_mind', async () => {
+    const c = await minds.minds.create(`Sandbox sdk-proof-sdk-${process.env.BUILD_ID?.slice(0, 8) ?? Date.now()}`, { wait: true });
+    if (c.status !== 'ready') throw new Error(`created Mind is ${c.status}`);
+    const d = await minds.minds.delete(c.mind_id, { idempotencyKey: globalThis.crypto.randomUUID().toUpperCase() });
+    const g = await readBackDeleted(c.mind_id);
+    return { mind: c.mind_id, created: c.status, delete_answer: d.desired_state, uppercase_key: true, read_back: g.status, at: g.updated_at };
+  });
   await check('cli.delete_mind', async () => {
     const c = JSON.parse(cli('create', `Sandbox sdk-proof-cli-${process.env.BUILD_ID?.slice(0, 8) ?? Date.now()}`, '--wait', '--json'));
     if (c.status !== 'ready') throw new Error(`created Mind is ${c.status}`);
